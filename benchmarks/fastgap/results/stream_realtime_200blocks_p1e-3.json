@@ -1,0 +1,310 @@
+{
+  "p": 0.001,
+  "round_ns": 1000,
+  "blocks": 200,
+  "results": [
+    {
+      "distance": 11,
+      "block_rounds": 12,
+      "rounds": 2400,
+      "setup": "pipeline",
+      "keeps_up": true,
+      "latency_us": {
+        "mean": 22.95,
+        "median": 21.75,
+        "p99": 59.13,
+        "max": 119.83
+      },
+      "load": {
+        "decode": 0.467,
+        "fusion": 0.53,
+        "gap": 0.136
+      },
+      "lag_growth_us_per_block": {
+        "decode": 0.005,
+        "fusion": 0.006,
+        "gap": 0.005
+      },
+      "stage_us": {
+        "decode": {
+          "mean": 5.61,
+          "median": 5.33,
+          "p99": 11.71,
+          "max": 45.54
+        },
+        "fusion": {
+          "mean": 4.55,
+          "median": 4.4,
+          "p99": 7.38,
+          "max": 50.79
+        },
+        "export": {
+          "mean": 1.81,
+          "median": 1.62,
+          "p99": 5.0,
+          "max": 32.08
+        },
+        "gap": {
+          "mean": 3.27,
+          "median": 3.08,
+          "p99": 6.71,
+          "max": 69.88
+        }
+      },
+      "shots": 300,
+      "wrong_results": 0
+    },
+    {
+      "distance": 11,
+      "block_rounds": 12,
+      "rounds": 2400,
+      "setup": "one_matcher",
+      "keeps_up": false,
+      "latency_us": {
+        "mean": 82.82,
+        "median": 69.46,
+        "p99": 404.66,
+        "max": 1023.75
+      },
+      "load": {
+        "matcher": 0.951,
+        "gap": 0.1
+      },
+      "lag_growth_us_per_block": {
+        "decode": 0.196,
+        "fusion": 0.197,
+        "gap": 0.196
+      },
+      "stage_us": {
+        "decode": {
+          "mean": 5.68,
+          "median": 5.42,
+          "p99": 11.79,
+          "max": 52.88
+        },
+        "fusion": {
+          "mean": 3.99,
+          "median": 3.83,
+          "p99": 6.38,
+          "max": 66.88
+        },
+        "export": {
+          "mean": 1.74,
+          "median": 1.67,
+          "p99": 3.62,
+          "max": 39.88
+        },
+        "gap": {
+          "mean": 3.61,
+          "median": 3.46,
+          "p99": 7.04,
+          "max": 76.5
+        }
+      },
+      "shots": 300,
+      "wrong_results": 0
+    },
+    {
+      "distance": 13,
+      "block_rounds": 14,
+      "rounds": 2800,
+      "setup": "pipeline",
+      "keeps_up": true,
+      "latency_us": {
+        "mean": 36.47,
+        "median": 35.08,
+        "p99": 76.12,
+        "max": 168.83
+      },
+      "load": {
+        "decode": 0.696,
+        "fusion": 0.674,
+        "gap": 0.231
+      },
+      "lag_growth_us_per_block": {
+        "decode": 0.007,
+        "fusion": 0.006,
+        "gap": 0.003
+      },
+      "stage_us": {
+        "decode": {
+          "mean": 9.75,
+          "median": 9.46,
+          "p99": 17.79,
+          "max": 76.83
+        },
+        "fusion": {
+          "mean": 6.96,
+          "median": 6.79,
+          "p99": 10.38,
+          "max": 74.38
+        },
+        "export": {
+          "mean": 2.47,
+          "median": 2.25,
+          "p99": 5.92,
+          "max": 42.46
+        },
+        "gap": {
+          "mean": 6.46,
+          "median": 6.12,
+          "p99": 12.71,
+          "max": 102.5
+        }
+      },
+      "shots": 300,
+      "wrong_results": 0
+    },
+    {
+      "distance": 13,
+      "block_rounds": 14,
+      "rounds": 2800,
+      "setup": "one_matcher",
+      "keeps_up": false,
+      "latency_us": {
+        "mean": 1004.37,
+        "median": 995.94,
+        "p99": 1370.95,
+        "max": 1466.38
+      },
+      "load": {
+        "matcher": 1.294,
+        "gap": 0.166
+      },
+      "lag_growth_us_per_block": {
+        "decode": 4.869,
+        "fusion": 4.871,
+        "gap": 4.871
+      },
+      "stage_us": {
+        "decode": {
+          "mean": 9.66,
+          "median": 9.38,
+          "p99": 17.5,
+          "max": 45.62
+        },
+        "fusion": {
+          "mean": 6.18,
+          "median": 6.04,
+          "p99": 9.08,
+          "max": 86.46
+        },
+        "export": {
+          "mean": 2.27,
+          "median": 2.17,
+          "p99": 4.17,
+          "max": 36.75
+        },
+        "gap": {
+          "mean": 6.96,
+          "median": 6.71,
+          "p99": 12.83,
+          "max": 41.25
+        }
+      },
+      "shots": 300,
+      "wrong_results": 0
+    },
+    {
+      "distance": 15,
+      "block_rounds": 16,
+      "rounds": 3200,
+      "setup": "pipeline",
+      "keeps_up": false,
+      "latency_us": {
+        "mean": 273.06,
+        "median": 262.81,
+        "p99": 510.18,
+        "max": 1362.38
+      },
+      "load": {
+        "decode": 1.001,
+        "fusion": 0.844,
+        "gap": 0.402
+      },
+      "lag_growth_us_per_block": {
+        "decode": 1.029,
+        "fusion": 1.025,
+        "gap": 1.018
+      },
+      "stage_us": {
+        "decode": {
+          "mean": 16.01,
+          "median": 15.75,
+          "p99": 26.12,
+          "max": 79.62
+        },
+        "fusion": {
+          "mean": 10.1,
+          "median": 9.92,
+          "p99": 14.17,
+          "max": 66.08
+        },
+        "export": {
+          "mean": 3.4,
+          "median": 3.08,
+          "p99": 7.5,
+          "max": 57.33
+        },
+        "gap": {
+          "mean": 12.85,
+          "median": 12.5,
+          "p99": 22.71,
+          "max": 137.75
+        }
+      },
+      "shots": 300,
+      "wrong_results": 0
+    },
+    {
+      "distance": 15,
+      "block_rounds": 16,
+      "rounds": 3200,
+      "setup": "one_matcher",
+      "keeps_up": false,
+      "latency_us": {
+        "mean": 2475.0,
+        "median": 2468.15,
+        "p99": 2861.97,
+        "max": 3074.79
+      },
+      "load": {
+        "matcher": 1.71,
+        "gap": 0.27
+      },
+      "lag_growth_us_per_block": {
+        "decode": 12.155,
+        "fusion": 12.157,
+        "gap": 12.152
+      },
+      "stage_us": {
+        "decode": {
+          "mean": 15.27,
+          "median": 14.96,
+          "p99": 24.96,
+          "max": 62.71
+        },
+        "fusion": {
+          "mean": 8.99,
+          "median": 8.83,
+          "p99": 12.46,
+          "max": 59.88
+        },
+        "export": {
+          "mean": 3.09,
+          "median": 3.0,
+          "p99": 6.62,
+          "max": 26.29
+        },
+        "gap": {
+          "mean": 12.98,
+          "median": 12.67,
+          "p99": 22.5,
+          "max": 73.54
+        }
+      },
+      "shots": 300,
+      "wrong_results": 0
+    }
+  ]
+}

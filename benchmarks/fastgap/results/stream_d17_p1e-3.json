@@ -1,0 +1,94 @@
+{
+  "config": {
+    "distance": 17,
+    "observable": 0,
+    "block_rounds": 18,
+    "halo_layers": 9,
+    "eta": 1.0,
+    "eta_times_d_int": 402591558,
+    "d_lr": 98.73262342789413,
+    "d_lr_int": 402591558,
+    "w_perp": 5.425370872974566,
+    "normalising_constant": 4077594.0517170443,
+    "num_landmarks": 16,
+    "strategy_hashes": {
+      "bottom": "348a75373c2d4128",
+      "bulk": "564c77b8065365fd",
+      "top": "165ea1b7279a70bc"
+    }
+  },
+  "p": 0.001,
+  "shots": 600,
+  "blocks": 12,
+  "machine": "arm64",
+  "stages": {
+    "P_b primary decode": {
+      "n": 5400,
+      "mean_us": 13.925,
+      "median_us": 13.5,
+      "p99_us": 23.25
+    },
+    "F_b fusion": {
+      "n": 5400,
+      "mean_us": 8.606,
+      "median_us": 8.375,
+      "p99_us": 12.334
+    },
+    "window export": {
+      "n": 5400,
+      "mean_us": 3.033,
+      "median_us": 3.25,
+      "p99_us": 4.708
+    },
+    "G_b window search": {
+      "n": 4800,
+      "mean_us": 22.004,
+      "median_us": 21.458,
+      "p99_us": 36.875
+    },
+    "2B-round memory, gap, with filter": {
+      "n": 3000,
+      "mean_us": 23.031,
+      "median_us": 22.417,
+      "p99_us": 39.419
+    },
+    "2B-round memory, gap, without filter": {
+      "n": 3000,
+      "mean_us": 38.104,
+      "median_us": 37.23,
+      "p99_us": 64.085
+    }
+  },
+  "defects_per_window": 102.43604166666667,
+  "fusion_reach": {
+    "0": 549,
+    "1": 4851
+  },
+  "window_reruns_per_tower": 0.0,
+  "latency_after_last_round_offline": {
+    "0 gap workers": {
+      "n": 600,
+      "mean_us": 76.728,
+      "median_us": 75.583,
+      "p99_us": 116.385
+    },
+    "1 gap workers": {
+      "n": 600,
+      "mean_us": 89.552,
+      "median_us": 88.521,
+      "p99_us": 131.142
+    },
+    "2 gap workers": {
+      "n": 600,
+      "mean_us": 65.142,
+      "median_us": 64.73,
+      "p99_us": 87.675
+    },
+    "4 gap workers": {
+      "n": 600,
+      "mean_us": 65.216,
+      "median_us": 64.396,
+      "p99_us": 89.589
+    }
+  }
+}

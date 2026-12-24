@@ -52,7 +52,7 @@ struct RefEdge {
 /// index, exact baseline) is built from this one object, so they all see identical edges,
 /// weights and internal units.
 struct GraphSpec {
-    enum Kind : uint8_t { FROM_DEM = 0, FROM_REFERENCE_EDGES = 1 };
+    enum Kind : uint8_t { FROM_DEM = 0, FROM_REFERENCE_EDGES = 1, FROM_INTERIOR_GRAPH = 2 };
     Kind kind = FROM_DEM;
     size_t num_detectors = 0;
     /// Number of observables of the decode graph (the size of the prediction vector).

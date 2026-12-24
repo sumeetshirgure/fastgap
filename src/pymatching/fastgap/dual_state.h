@@ -46,6 +46,16 @@ struct DualState {
     /// XOR of the observable masks of all match edges (canonical labels).
     pm::obs_int obs_mask = 0;
 
+    /// Streaming only (CLAUDE.md §10.3): halo mates too far from the window for its index. Empty
+    /// when there are none. A detached defect keeps its exact boundary distances (`detached_h_l`,
+    /// `detached_h_r`) but offers no hop to or from other defects; its `defects` entry is unused.
+    std::vector<uint8_t> detached;
+    std::vector<dist_int> detached_h_l;
+    std::vector<dist_int> detached_h_r;
+
+    bool is_detached(size_t i) const {
+        return !detached.empty() && detached[i];
+    }
     size_t num_defects() const {
         return defects.size();
     }
@@ -75,6 +85,49 @@ struct DualState {
     void clear();
 };
 
+/// Visits every defect of a *frozen, top-level* region without modifying anything (CLAUDE.md §10.3).
+/// Calls visit(leaf, chain, mate_node, obs_mask) once per defect, where
+///   - `leaf` is the defect's own region (its source node is `leaf->shell_area[0]`);
+///   - `chain` lists its ancestor blossoms from the top level down to its immediate parent;
+///   - `mate_node` is the matched defect's node, or nullptr for the boundary;
+///   - `obs_mask` is the observable mask of the match edge.
+/// The pairing inside a blossom is the one `Mwpm::shatter_blossom_and_extract_match_edges` picks:
+/// the child holding the match edge's source inherits the match, and the others are paired up
+/// around the odd cycle starting just after it.
+template <typename Visit>
+void visit_region_matches(
+    const pm::GraphFillRegion* region,
+    const pm::DetectorNode* source,
+    const pm::DetectorNode* mate_node,
+    pm::obs_int obs_mask,
+    std::vector<const pm::GraphFillRegion*>& chain,
+    const Visit& visit) {
+    if (region->blossom_children.empty()) {
+        if (region->shell_area.empty() || region->shell_area[0] != source)
+            throw InvariantViolation("match edge does not start at its region's source defect");
+        visit(region, chain, mate_node, obs_mask);
+        return;
+    }
+    const pm::GraphFillRegion* heir = source->region_that_arrived;
+    while (heir != nullptr && heir->blossom_parent != region)
+        heir = heir->blossom_parent;
+    const auto& cycle = region->blossom_children;
+    size_t n = cycle.size(), index = 0;
+    while (index < n && cycle[index].region != heir)
+        index++;
+    if (heir == nullptr || index == n)
+        throw InvariantViolation("match edge does not start inside its blossom");
+    chain.push_back(region);
+    visit_region_matches(heir, source, mate_node, obs_mask, chain, visit);
+    for (size_t i = 0; i + 1 < n; i += 2) {
+        const auto& a = cycle[(index + i + 1) % n];
+        const auto& b = cycle[(index + i + 2) % n];
+        visit_region_matches(a.region, a.edge.loc_from, a.edge.loc_to, a.edge.obs_mask, chain, visit);
+        visit_region_matches(b.region, a.edge.loc_to, a.edge.loc_from, a.edge.obs_mask, chain, visit);
+    }
+    chain.pop_back();
+}
+
 /// Reusable per-thread scratch for `extract_dual_state`.
 struct DualStateScratch {
     std::vector<int32_t> defect_of_node;
@@ -91,6 +144,26 @@ void extract_dual_state(
     size_t observable,
     DualState& out,
     DualStateScratch& scratch);
+
+/// Same result as `extract_dual_state`, but `out.mate` and `out.obs_mask` are read without
+/// shattering, so the regions stay alive. The Mwpm must have finished flooding exactly these events.
+void read_dual_state(
+    const pm::Mwpm& mwpm,
+    const std::vector<uint64_t>& detection_events,
+    size_t observable,
+    DualState& out,
+    DualStateScratch& scratch);
+
+/// Copies the part of `in` that can lie on an L-R walk (CLAUDE.md §10.5): defects whose graph
+/// component touches both L and R. X- and Z-type detectors form separate components, and only one
+/// of them carries the observable. The order of the remaining defects is kept. `w_star` and
+/// `obs_mask` still describe the whole matching.
+void filter_to_logical_component(
+    const DualState& in,
+    const std::vector<dist_int>& h_l,
+    const std::vector<dist_int>& h_r,
+    DualState& out,
+    std::vector<int32_t>& new_index);
 
 }  // namespace fastgap
 }  // namespace pm

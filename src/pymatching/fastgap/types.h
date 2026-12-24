@@ -33,6 +33,9 @@ constexpr dist_int DIST_INF = std::numeric_limits<int64_t>::max() / 8;
 /// Mate codes for `DualState::mate`: a non-negative value is a defect index.
 constexpr int32_t MATE_L = -1;
 constexpr int32_t MATE_R = -2;
+/// Streaming only (CLAUDE.md §10): the defect is matched, for now, to a seam that has not been
+/// fused yet. It leads to neither L nor R, so the search treats it as a dead end.
+constexpr int32_t MATE_SEAM = -3;
 
 /// Boundary side codes stored per detector in `InteriorGraph::boundary_side`.
 constexpr uint8_t SIDE_NONE = 0;

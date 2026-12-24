@@ -15,6 +15,8 @@ PYTHON=python benchmarks/fastgap/run_bench.sh
 | `results/<name>.summary.json` | per-shot latency percentiles only: compute-only (`latency_ns_by_threads`: decode, gap and total stages, at T = 1 and at each `T` in `bench.threads`) and end-to-end (`end_to_end_ns_by_threads`), the exact baseline's latency (`exact_ns`), its two decodes separately (`exact_mstar_decode_ns`, `exact_comp_decode_ns`), the gap-computation speed-up (`gap_speedup_vs_exact_by_threads`: baseline complementary-decode latency / fastgap gap-stage latency, at the median, p99 and p99.9), plus the soundness count |
 | `results/<name>.index.json` | index build report: landmarks, memory, hash |
 | `results/<name>.landmarks.json` | tightness report (CLAUDE.md §7.5) |
+| `stream_stages.py`, `results/stream_*.json` | single-thread time of every stage of the streaming decoder (CLAUDE.md §10.8, step 1); not part of `run_bench.sh` |
+| `stream_realtime.py`, `results/stream_realtime_*.json` | latency and load of the streaming decoder when rounds arrive in real time; not part of `run_bench.sh` |
 | `results/soundness_1e5.jsonl` | stats logged by the 10^5-shot §9.3/§9.4 test run (`FASTGAP_TEST_LOG=...`) |
 
 `T` is the number of threads that cooperate on *one* shot's gap search (intra-shot parallelism).

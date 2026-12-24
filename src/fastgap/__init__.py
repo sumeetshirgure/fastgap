@@ -16,6 +16,8 @@ Example::
     shots = circuit.compile_detector_sampler().sample(1000, bit_packed=True)
     res = dec.decode_batch(shots)
     res.gap_lb      # certified lower bounds on the gap, in nats
+
+Long memories (many more rounds than the distance) are decoded as a stream, see ``fastgap.stream``.
 """
 
 from fastgap import _cpp_fastgap
@@ -24,6 +26,7 @@ from fastgap.decoder import BatchResult, GapDecoder, GapResult, pack_shots
 from fastgap.exact import ExactBatch, brute_force_gap, exact_gap_batch
 from fastgap.index import GapIndex
 from fastgap.landmarks import InteriorGraph, LandmarkSource, LandmarkStrategy
+from fastgap.stream import StreamDecoder, StreamIndex, StreamResult
 
 __version__ = "0.1.0"
 
@@ -39,6 +42,9 @@ __all__ = [
     "LandmarkSource",
     "LandmarkStrategy",
     "ParallelEdgeConflictError",
+    "StreamDecoder",
+    "StreamIndex",
+    "StreamResult",
     "brute_force_gap",
     "exact_gap_batch",
     "pack_shots",

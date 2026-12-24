@@ -80,6 +80,37 @@ The shared ordinary decode costs about the same in both methods (e.g. 7.8 µs fo
 8.4 µs for the baseline at d=17), so it is left out. Raw per-shot CSVs and summaries are in
 `benchmarks/fastgap/results/`; more detail is in `NOTES.md`.
 
+### Long memories (streaming)
+
+Memories with many more rounds than the distance are decoded block by block, as the rounds arrive:
+
+```python
+def memory(rounds):
+    return stim.Circuit.generated("surface_code:rotated_memory_x", distance=5, rounds=rounds,
+                                  after_clifford_depolarization=5e-3,
+                                  before_measure_flip_probability=5e-3)
+
+idx = fastgap.StreamIndex.from_generator(memory, distance=5)  # one index for every height
+idx.config                                    # B, eta, d_LR, w_perp, ...
+dec = fastgap.StreamDecoder(idx, num_gap_workers=4)
+
+shots = memory(200).compile_detector_sampler().sample(1000, bit_packed=True)
+res = dec.decode_batch(shots, rounds=200)
+res.prediction, res.weight    # W* equals that of PyMatching on the whole memory
+res.gap_win                   # windowed gap (nats)
+res.certified                 # True only if one window covered the memory (at most 2B rounds)
+```
+
+To feed rounds as they arrive, call `dec.begin()`, `dec.push_round(syndrome)` for every round, and
+`dec.finish(syndrome)` with the detectors closed by the final readout. For real-time use, try
+`StreamDecoder(idx, num_gap_workers=2, fusion_core=True)`, which uses four cores.
+
+**`gap_win` is not a certified lower bound** when `certified` is false: the gap is searched in windows
+of `2B` rounds, and a walk that needs more is missed. On every shot
+`gap_win ≤ 2W^c − η·d_LR`, where `W^c` is the weight of the best complementary matching. The default
+`B` is the smallest one with `η = 1`. The proof (`CLAUDE.md` §10.4) has not been reviewed; the
+tests check the inequality on every shot. All bulk rounds must have the same noise.
+
 Landmark placement is pluggable (`fastgap.landmarks`). It changes only how tight the bound is,
 never whether it is valid.
 
