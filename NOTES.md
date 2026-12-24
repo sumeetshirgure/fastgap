@@ -450,6 +450,10 @@ equal those of the sequential decoder.
   the same work. The decoder keeps all blocks of a tower in memory, so this is probably cache misses;
   that has not been verified. The stage times for d = 17 above are for 12 blocks.
 
+Longer runs at d = 9, 11, 13 and p = 5e-4, 1e-3 are in `benchmarks/streaming/`. About 0.2% of the shots there
+are late (ten block periods or more), but none is late in all of three replays. In a separate comparison,
+raising the priority of the decode thread made no measurable difference to them.
+
 ## Known gaps / not done
 
 - **Streaming with noise that varies in time** is not supported: every bulk round must be the same,
