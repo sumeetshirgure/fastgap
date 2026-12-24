@@ -404,7 +404,10 @@ def main():
             wait.append({"config": r["config"], "method": name, "mean_latency_us": t, "attempts": a,
                          "waiting_qubit_rounds_per_kept_state": q * t * surv * a})
     write_csv(OUT / "waiting_cost.csv", wait)
+    infos = [json.loads((OUT / r["config"] / "index_config.json").read_text()) for r in T["validation"]]
     tables = {
+        "configs": md(infos, [("config", "id", "")] + [(f"`{k}`", k, "") for k in ("d1", "d2", "r1", "r2", "p")]
+                      + [("circuit type", lambda r: f"`{r['circuit_type']}`", "")]),
         "wait": md(wait, [("config", "config", ""), ("method", "method", ""), ("mean latency (µs = rounds)", "mean_latency_us", "{:.1f}"),
                           ("attempts", "attempts", "{:.2f}"), ("waiting qubit·rounds per kept state", "waiting_qubit_rounds_per_kept_state", "{:,.0f}")]),
         "latency": md(one, [("config", "config", ""), ("one decode", lat_cell("t_decode"), ""), ("gap work", lat_cell("t_gap"), ""),

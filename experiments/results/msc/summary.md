@@ -19,8 +19,8 @@ number comes from a CSV or JSON file in this directory. Run date: 2026-12-24.
 
 ## Setup
 
-- Circuits: `make_circuits`, uniform noise, basis Y, `css` gates, `r1 = d1`, `r2 = 5`; `d2 = 15`, and 17
-  for C7. Cultivation repository commit `871e68ff6df2f75190b1bfd6351459d1b5a037e3`.
+- Circuits: `make_circuits`, uniform noise, basis Y, `css` gates, with the parameters in the table below.
+  Cultivation repository commit `871e68ff6df2f75190b1bfd6351459d1b5a037e3`.
 - Reference: `CompiledDesaturationSampler` from that repository gives the gap DEM and the
   postselection mask. fastgap's graph is built from the edges PyMatching keeps for that DEM, and the
   edges, weights and normalising constant are asserted to be identical.
@@ -31,6 +31,21 @@ number comes from a CSV or JSON file in this directory. Run date: 2026-12-24.
 - `gap_lb` and `gap_exact` are rounded to integer dB as in the published sampler; a shot is kept when
   its bin is ≥ τ.
 - Commits, hashes, compiler and machine: `<config>/index_config.json`. Seeds: `experiments/msc/configs.py`.
+
+### Configurations
+
+| config | `d1` | `d2` | `r1` | `r2` | `p` | circuit type |
+|---|---|---|---|---|---|---|
+| C3-1e-3 | 3 | 15 | 3 | 5 | 0.001 | `end2end-inplace-distillation` |
+| C5-1e-3 | 5 | 15 | 5 | 5 | 0.001 | `end2end-inplace-distillation` |
+| C5-5e-4 | 5 | 15 | 5 | 5 | 0.0005 | `end2end-inplace-distillation` |
+| C7esc-5e-4 | 7 | 17 | 7 | 5 | 0.0005 | `escape-to-big-matchable-code` |
+
+- `d1`: distance of the colour code that holds the state before the escape.
+- `d2`: distance of the surface-code-like matchable patch it escapes into.
+- `r1`: rounds in the grafted code (colour code joined to surface code), right after the escape.
+- `r2`: rounds in the final matchable code, after one transition round that makes the graft matchable.
+- `p`: strength of the uniform circuit-level noise.
 
 ### Differences from the plan
 
