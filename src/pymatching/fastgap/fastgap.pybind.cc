@@ -15,6 +15,7 @@
 // Low-level bindings for the `fastgap` Python package. Everything here works in PyMatching's
 // internal integer units; the Python layer converts to user units at the API boundary.
 
+#include <algorithm>
 #include <set>
 
 #include "pybind11/numpy.h"
@@ -23,6 +24,7 @@
 #include "pymatching/fastgap/exact.h"
 #include "pymatching/fastgap/gap_decoder.h"
 #include "pymatching/fastgap/gap_index.h"
+#include "pymatching/fastgap/stream_decoder.h"
 #include "pymatching/sparse_blossom/driver/mwpm_decoding.h"
 
 namespace py = pybind11;
@@ -137,6 +139,60 @@ py::dict exact_results_to_dict(const std::vector<ExactGap>& rs) {
         "t_comp_ns"_a = t_comp);
 }
 
+StreamOptions make_stream_options(
+    int64_t threshold, const std::string& pricing, bool shared_pruning, bool check, bool rerun_all, uint32_t jitter_us,
+    int64_t round_ns) {
+    StreamOptions o;
+    o.round_ns = round_ns;
+    o.threshold = threshold;
+    o.pricing = parse_pricing(pricing);
+    o.shared_pruning = shared_pruning;
+    o.check = check;
+    o.debug_rerun_all = rerun_all;
+    o.debug_jitter_us = jitter_us;
+    return o;
+}
+
+py::dict stream_results_to_dict(const std::vector<StreamResult>& rs) {
+    const size_t n = rs.size();
+    py::array_t<uint64_t> prediction(n);
+    py::array_t<bool> censored(n), certified(n);
+    py::dict out("prediction_mask"_a = prediction, "censored"_a = censored, "certified"_a = certified);
+    for (size_t i = 0; i < n; i++) {
+        prediction.mutable_at(i) = rs[i].prediction;
+        censored.mutable_at(i) = rs[i].censored;
+        certified.mutable_at(i) = rs[i].certified;
+    }
+    auto column = [&](const char* name, auto get) {
+        py::array_t<int64_t> a(n);
+        for (size_t i = 0; i < n; i++)
+            a.mutable_at(i) = (int64_t)get(rs[i]);
+        out[name] = a;
+    };
+    column("w_star", [](const StreamResult& r) { return r.w_star; });
+    column("gap_win", [](const StreamResult& r) { return is_inf(r.gap_win) ? -1 : r.gap_win; });
+    column("rounds", [](const StreamResult& r) { return r.rounds; });
+    column("num_blocks", [](const StreamResult& r) { return r.num_blocks; });
+    column("num_defects", [](const StreamResult& r) { return r.num_defects; });
+    column("num_reruns", [](const StreamResult& r) { return r.num_reruns; });
+    column("max_reach", [](const StreamResult& r) { return r.max_reach; });
+    column("t_decode_ns", [](const StreamResult& r) { return r.t_decode_ns; });
+    column("t_fuse_ns", [](const StreamResult& r) { return r.t_fuse_ns; });
+    column("t_export_ns", [](const StreamResult& r) { return r.t_export_ns; });
+    column("t_gap_ns", [](const StreamResult& r) { return r.t_gap_ns; });
+    column("t_finish_ns", [](const StreamResult& r) { return r.t_finish_ns; });
+    return out;
+}
+
+py::dict first_row(const py::dict& d) {
+    py::dict out;
+    for (auto item : d)
+        out[item.first] = item.second.cast<py::array>()[py::int_(0)];
+    return out;
+}
+
+typedef py::array_t<uint32_t, py::array::c_style | py::array::forcecast> LayerEvents;
+
 /// Compares fastgap's decode graph with the graph PyMatching builds from a reference gap DEM
 /// (CLAUDE.md §7.3). Returns an empty string when edges, weights and units are identical.
 std::string compare_with_reference_dem(const GapIndex& idx, const std::string& gap_dem_text) {
@@ -216,7 +272,16 @@ PYBIND11_MODULE(_cpp_fastgap, m) {
             },
             "sources"_a,
             "config"_a)
-        .def_property_readonly("kind", [](const GapIndex& s) { return s.spec.kind == GraphSpec::FROM_DEM ? "dem" : "reference"; })
+        .def_property_readonly("kind", [](const GapIndex& s) {
+            switch (s.spec.kind) {
+                case GraphSpec::FROM_DEM:
+                    return "dem";
+                case GraphSpec::FROM_INTERIOR_GRAPH:
+                    return "tower";
+                default:
+                    return "reference";
+            }
+        })
         .def_property_readonly("dem_text", [](const GapIndex& s) { return s.dem_text; })
         .def_property_readonly("num_detectors", [](const GapIndex& s) { return s.spec.num_detectors; })
         .def_property_readonly("num_nodes", [](const GapIndex& s) { return s.graph.num_nodes; })
@@ -368,9 +433,10 @@ PYBIND11_MODULE(_cpp_fastgap, m) {
         .def(
             "decode_batch",
             [](GapDecoder& self, const py::array_t<uint8_t, py::array::c_style>& shots, int64_t threshold,
-               bool upper_bound, const std::string& pricing, bool check) {
+               bool upper_bound, const std::string& pricing, bool check, bool filter_component) {
                 auto [num_shots, bytes] = check_shots(shots, self.index().num_detectors());
                 auto o = make_options(threshold, upper_bound, pricing, check, false);
+                o.filter_component = filter_component;
                 std::vector<GapResult> rs;
                 {
                     py::gil_scoped_release release;
@@ -382,7 +448,8 @@ PYBIND11_MODULE(_cpp_fastgap, m) {
             "threshold"_a = -1,
             "upper_bound"_a = false,
             "pricing"_a = "index",
-            "check"_a = CHECKS_DEFAULT_ON);
+            "check"_a = CHECKS_DEFAULT_ON,
+            "filter_component"_a = true);
 
     py::class_<ExactBaseline>(m, "ExactBaselineCore")
         .def(
@@ -428,6 +495,177 @@ PYBIND11_MODULE(_cpp_fastgap, m) {
         },
         "index"_a,
         "detection_events"_a);
+
+    // Streaming (CLAUDE.md §10) ------------------------------------------------------------------
+
+    m.def(
+        "crossing_costs",
+        [](const GapIndex& idx, const std::vector<uint32_t>& layer_of, size_t max_k) {
+            py::gil_scoped_release release;
+            if (layer_of.size() != idx.graph.num_nodes || !std::is_sorted(layer_of.begin(), layer_of.end()))
+                throw std::invalid_argument("layer_of needs one sorted entry per detector");
+            return crossing_costs(idx.graph, layer_of, max_k);
+        },
+        "index"_a,
+        "layer_of"_a,
+        "max_k"_a);
+    m.def("extend_crossing_costs", &extend_crossing_costs, "m"_a, "max_k"_a);
+    m.def("eta_numerator", &eta_numerator, "m"_a, "d_lr"_a, "block_rounds"_a);
+
+    py::class_<StreamIndex, std::shared_ptr<StreamIndex>>(m, "StreamIndexCore")
+        .def_static(
+            "create",
+            [](const GapIndex& reference, const std::vector<uint32_t>& layer_of, size_t block_rounds, size_t halo_layers) {
+                py::gil_scoped_release release;
+                return StreamIndex::create(reference, layer_of, block_rounds, halo_layers);
+            },
+            "reference"_a,
+            "layer_of"_a,
+            "block_rounds"_a,
+            "halo_layers"_a)
+        .def_readonly("block_rounds", &StreamIndex::block_rounds)
+        .def_readonly("halo_layers", &StreamIndex::halo_layers)
+        .def_readonly("d_lr", &StreamIndex::d_lr)
+        .def_property_readonly("normalising_constant", [](const StreamIndex& s) { return s.tower.normalising_constant; })
+        .def_property_readonly("observable", [](const StreamIndex& s) { return s.tower.observable; })
+        .def_property_readonly("num_observables", [](const StreamIndex& s) { return s.tower.num_observables; })
+        .def_property_readonly("min_rounds", [](const StreamIndex& s) { return s.tower.min_rounds(); })
+        .def_property_readonly("num_bottom_layers", [](const StreamIndex& s) { return s.tower.bottom.size(); })
+        .def_property_readonly("num_top_layers", [](const StreamIndex& s) { return s.tower.top.size(); })
+        .def_property_readonly("finalized", &StreamIndex::finalized)
+        .def("is_short", &StreamIndex::is_short, "rounds"_a)
+        .def("num_blocks", &StreamIndex::num_blocks, "rounds"_a)
+        .def("layer_offsets", [](const StreamIndex& s, size_t rounds) { return to_array(s.tower.layer_offsets(rounds)); }, "rounds"_a)
+        .def("variant", [](const StreamIndex& s, int v) {
+            if (v < 0 || v > 2)
+                throw std::invalid_argument("variant must be 0 (bottom), 1 (bulk) or 2 (top)");
+            return s.variant((StreamIndex::Variant)v);
+        }, "variant"_a)
+        .def("variant_rounds", [](const StreamIndex& s, int v) { return s.variant_rounds((StreamIndex::Variant)v); }, "variant"_a)
+        .def("make_tower_index", &StreamIndex::make_tower_index, "rounds"_a, py::call_guard<py::gil_scoped_release>())
+        .def("set_short_index", &StreamIndex::set_short_index, "rounds"_a, "index"_a)
+        .def("has_short_index", [](const StreamIndex& s, size_t rounds) { return s.short_index(rounds) != nullptr; }, "rounds"_a)
+        .def("check_padding", &StreamIndex::check_padding, "num_threads"_a = 1, py::call_guard<py::gil_scoped_release>())
+        .def("finalize", &StreamIndex::finalize);
+
+    py::class_<StreamDecoder>(m, "StreamDecoderCore")
+        .def(
+            py::init([](std::shared_ptr<StreamIndex> idx, size_t num_gap_workers, bool fusion_core) {
+                return new StreamDecoder(idx, num_gap_workers, fusion_core);
+            }),
+            "index"_a,
+            "num_gap_workers"_a = 0,
+            "fusion_core"_a = false)
+        .def_property_readonly("num_gap_workers", &StreamDecoder::num_gap_workers)
+        .def_property_readonly("rounds_received", &StreamDecoder::rounds_received)
+        .def(
+            "begin",
+            [](StreamDecoder& self, int64_t threshold, const std::string& pricing, bool shared_pruning, bool check,
+               bool rerun_all, uint32_t jitter_us, int64_t round_ns) {
+                auto o = make_stream_options(threshold, pricing, shared_pruning, check, rerun_all, jitter_us, round_ns);
+                py::gil_scoped_release release;
+                self.begin(o);
+            },
+            "threshold"_a = -1,
+            "pricing"_a = "index",
+            "shared_pruning"_a = false,
+            "check"_a = CHECKS_DEFAULT_ON,
+            "debug_rerun_all"_a = false,
+            "debug_jitter_us"_a = 0,
+            "round_ns"_a = 0)
+        .def(
+            "push_round",
+            [](StreamDecoder& self, const LayerEvents& events) {
+                py::gil_scoped_release release;
+                self.push_round(events.data(), events.size());
+            },
+            "events"_a)
+        .def(
+            "finish",
+            [](StreamDecoder& self, const LayerEvents& events) {
+                StreamResult r;
+                {
+                    py::gil_scoped_release release;
+                    r = self.finish(events.data(), events.size());
+                }
+                return first_row(stream_results_to_dict({r}));
+            },
+            "events"_a)
+        .def(
+            "decode_batch",
+            [](StreamDecoder& self, const py::array_t<uint8_t, py::array::c_style>& shots, size_t rounds,
+               int64_t threshold, const std::string& pricing, bool shared_pruning, bool check, bool rerun_all,
+               uint32_t jitter_us, int64_t round_ns, std::shared_ptr<GapIndex> monolithic) {
+                const size_t num_detectors = self.index().tower.layer_offsets(rounds).back();
+                auto [num_shots, bytes] = check_shots(shots, num_detectors);
+                auto o = make_stream_options(threshold, pricing, shared_pruning, check, rerun_all, jitter_us, round_ns);
+                std::vector<StreamResult> rs(num_shots);
+                std::vector<GapResult> mono;
+                {
+                    py::gil_scoped_release release;
+                    std::vector<uint64_t> events;
+                    DecodeOptions mo;
+                    mo.pricing = o.pricing;
+                    mo.check = check;
+                    for (size_t i = 0; i < num_shots; i++) {
+                        events.clear();
+                        unpack_shot(shots.data() + i * bytes, bytes, num_detectors, SIZE_MAX, events);
+                        rs[i] = self.decode(events, rounds, o);
+                        if (monolithic)
+                            mono.push_back(self.monolithic(*monolithic, mo));
+                    }
+                }
+                py::dict out = stream_results_to_dict(rs);
+                if (monolithic)
+                    out["monolithic"] = gap_results_to_dict(mono);
+                return out;
+            },
+            "shots"_a,
+            "rounds"_a,
+            "threshold"_a = -1,
+            "pricing"_a = "index",
+            "shared_pruning"_a = false,
+            "check"_a = CHECKS_DEFAULT_ON,
+            "debug_rerun_all"_a = false,
+            "debug_jitter_us"_a = 0,
+            "round_ns"_a = 0,
+            "monolithic"_a = nullptr)
+        .def(
+            "prefix",
+            [](const StreamDecoder& self) {
+                auto p = self.prefix();
+                return py::make_tuple(p.completed_windows, p.gap, p.discard);
+            })
+        .def(
+            "windows",
+            [](const StreamDecoder& self) {
+                py::list out;
+                for (const auto& w : self.windows())
+                    out.append(py::dict(
+                        "gap"_a = is_inf(w.gap) ? -1 : w.gap,
+                        "censored"_a = w.censored,
+                        "done"_a = w.done,
+                        "provisional"_a = w.provisional,
+                        "num_defects"_a = w.num_defects,
+                        "num_searches"_a = w.num_searches,
+                        "t_gap_ns"_a = w.t_gap_ns,
+                        "lag_ns"_a = w.lag_ns));
+                return out;
+            })
+        .def("block_stats", [](const StreamDecoder& self) {
+            py::list out;
+            for (const auto& b : self.block_stats())
+                out.append(py::dict(
+                    "t_decode_ns"_a = b.t_decode_ns,
+                    "t_fuse_ns"_a = b.t_fuse_ns,
+                    "t_export_ns"_a = b.t_export_ns,
+                    "num_defects"_a = b.num_defects,
+                    "num_changed"_a = b.num_changed,
+                    "reach"_a = b.reach,
+                    "decode_lag_ns"_a = b.decode_lag_ns,
+                    "fuse_lag_ns"_a = b.fuse_lag_ns));
+            return out;
+        });
 
     m.def(
         "pin_current_thread",

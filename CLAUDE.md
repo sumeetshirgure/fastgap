@@ -8,7 +8,8 @@ spacetime volume.
 
 Read the whole file before writing code. Sections 2–4 are the specification. Section 5 is the
 implementation plan, section 7 is the landmark-placement framework that later experiments
-will extend, and section 9 lists the invariants that must never regress.
+will extend, section 9 lists the invariants that must never regress, and section 10 specifies the
+streaming pipeline for long memories (`R ≫ d` rounds).
 
 ---
 
@@ -21,7 +22,8 @@ will extend, and section 9 lists the invariants that must never regress.
 - The earlier SpecMatching work (a speculative, truncated-dual decoder) is **not** used here.
   At d ≤ 17 it gives no latency gain over PyMatching, and applications such as code
   concatenation cannot discard shots. fastgap therefore runs the ordinary, untruncated
-  PyMatching decode and adds the gap bound after it. Do not port SpecMatching code.
+  PyMatching decode and adds the gap bound after it. Do not port SpecMatching code. (§10 reuses
+  only the idea of cutting time-like edges and fusing across the cut, always with full duals.)
 - Non-goals for v1: correlated matching (`enable_correlations=True`), negative edge weights,
   codes whose observable can be flipped by a closed loop that never touches a boundary (see
   §2.3), and hardware/FPGA work.
@@ -421,7 +423,8 @@ Debug invariants (behind `FASTGAP_CHECK`, always on in tests):
 
 ## 6. Correctness rules (must always hold)
 
-1. `gap_lb ≤ gap_exact` on **every** shot of every test DEM. Compare in **integer internal
+1. (Single-block fastgap. For the windowed value of §10, see §10.4 and §10.8.)
+   `gap_lb ≤ gap_exact` on **every** shot of every test DEM. Compare in **integer internal
    units**, after asserting that both come from graphs with identical edges and the same
    `normalising_constant`. A single violation is a bug. Stop and investigate; never loosen the
    test or add a float tolerance.
@@ -569,3 +572,275 @@ Future experiments add strategies by implementing `LandmarkStrategy` and registe
    the latency report.
 5. **Upstream parity:** predictions and weights identical to upstream on all of the above.
 6. **Index round-trip:** save and load produce bit-identical results.
+
+---
+
+## 10. Streaming pipeline for long memories (`R ≫ d`)
+
+*Added 2026-12-22, revised 2026-12-23. Status: implemented in `src/pymatching/fastgap/stream_*` and
+`src/fastgap/stream.py`; see "Streaming" in `NOTES.md` for the choices made and the measured stage
+times. Items marked **(measure)** are the estimates made before that.*
+
+Scope: a `d × d × R` idling memory, `d ≤ 17`, one observable, uncorrelated matching, uniform
+circuit-level noise.
+
+**Real-time operation at `d = 17` is a target, not a claim.** Computing `M*` for the tower on one
+core is expected to be too slow. The tower experiments run offline and do not need real-time
+throughput.
+
+### 10.1 Decomposition
+
+- Split the tower into `H = ⌈R/B⌉` blocks of `B` rounds. Default `B = B_min` from §10.4, never more
+  than `2d`; keep `B` a parameter. A shorter last block is fine.
+- **Window** `b` is the pair of blocks `(b−1, b)`, for `b = 2..H`. `G_b` is the result of the
+  ordinary fastgap search (§3) on the defects of that window.
+- The reported value is
+
+```
+gap_win = min( d_LR, min_b G_b )
+```
+
+- `min` is associative, commutative and idempotent. Windows can finish in any order, and walks
+  inside one block may be counted by two windows.
+- Jobs for `H` blocks: `H` primary decodes, `H−1` fusions, `H−1` window searches.
+
+There is one search implementation. A window differs from a single block only in its defect list
+and its index.
+
+### 10.2 Dependencies
+
+| Job | Needs |
+|---|---|
+| `P_b`: primary decode of block `b` | all syndrome data of block `b` |
+| `F_b`: fuse block `b` onto the tower below | `P_b`, `F_{b−1}` |
+| `G_b`: search window `(b−1, b)` | `F_{b+1}`, so that block `b` has settled; `F_H` for the last window |
+
+After every fusion, the matcher state must satisfy all of §2.4 (feasible, tight, complementary
+slackness) for the merged graph, including the edges across the seam.
+
+### 10.3 Cores and data flow
+
+**Core 0, matcher.** It owns all mutable PyMatching state. For each block it runs `P_b`, then
+`F_b`, then exports window `b−1` and queues it. The region tree then never crosses cores.
+- One core keeps up only if `P_b + F_b` averages less than one block period (`B` µs at 1 µs per
+  round). The estimates in §10.7 say it could; we expect it will not at `d = 17` **(measure)**.
+- If it does not, spread the primary decodes over several cores and keep the fusions ordered.
+
+**Cores 1–4, gap workers.** Each takes any queued window, runs the search on the read-only
+snapshot, and stores the result.
+
+- Export the two blocks of a window from the **same** matcher state. Do not combine a snapshot of
+  `b−1` with a later snapshot of `b`.
+- A snapshot holds, per defect: detector id, `rho`, `mate`, and the blossom ancestor list.
+- **Halo:** if a defect in the window has its mate outside, add that mate to the snapshot. This
+  only adds valid walks. Dropping such relays loses walks and raises the value.
+- **Extraction must not destroy the regions.** §5.1 step 4 gets `mate` by shattering blossoms,
+  which deletes regions that the next fusion needs. Read mates without shattering, or shatter a
+  copy.
+
+### 10.4 What `gap_win` guarantees
+
+`gap_win` omits walks that touch three or more blocks. It is a minimum over fewer walks, so it can
+**exceed** `Δ_σ,H`, and it is **not** a certified lower bound on `Δ`. Never report it as `gap_lb`.
+
+It does preserve the distance when `B ≥ B_min`. Write `D = d_LR` and `ĝ = gap_win`. The
+yoking argument (paper Prop. 6) uses only two inequalities:
+
+- **Innocent:** `ĝ ≥ D − 2W*`. Always true, because `ĝ ≥ Δ_σ,H ≥ D − 2W*`.
+- **Culprit:** `ĝ ≤ 2W^c − D`. This is what follows. *(The proof is new and has not been
+  independently reviewed. Check it before it goes into the paper.)*
+
+**Crossing cost.** Let `m(k)` be the smallest `dist` between a detector in a round `≤ s` and one in a
+round `≥ s + k`, minimised over `s`. Crossing one whole block costs at least `m(B+1)`, and crossing
+two adjacent whole blocks costs at least `m(2B+1)`.
+
+**Assumptions.**
+- All windows use the same final optimal dual solution.
+- The halo of §10.3 is present.
+- No edge changes the round by more than one (assert on the DEM).
+
+**Step 1: a missed path is long.** Let `P*` be an optimal alternating path and `S` the total length of
+its hops and relays. Matched edges not on `P*` lie in both matchings, so
+`W^c + W* = S + 2·W(M* ∩ M^c) ≥ S`. With `Δ = W^c − W*`:
+
+```
+2W^c − D = Δ + (W^c + W*) − D ≥ Δ + (S − D).
+```
+
+If `P*` fits in one window, `ĝ ≤ Δ` and `S ≥ D`, and we are done. Otherwise it is enough to show
+`ĝ − Δ ≤ S − D`.
+
+**Step 2: the window still finds a shortcut.** Take the longest prefix of `P*` that fits in a window.
+Let `v` be its last defect and `u` the next one. Follow the prefix, then hop straight to `R`.
+- If `v → u` is a hop, the triangle inequality and `ρ_u ≤ h_R(u)` give
+  `h_R(v) − ρ_v ≤ σ(v,u) + ρ_u + h_R(u) ≤ σ(v,u) + 2h_R(u)`.
+- If `v ⇒ u` is a relay, `u` is in the halo, and hopping from `u` costs `h_R(u) − ρ_u`.
+
+Do the same from the other end, with `x` the last defect before the longest suffix that fits in a
+window. Then
+
+```
+ĝ ≤ Δ + 2·min( h_L(x), h_R(u) ) ≤ Δ + h_L(x) + h_R(u).
+```
+
+**Step 3: compare.**
+1. `x` comes before `u`, with a whole block between them. Then `S ≥ h_L(x) + m(B+1) + h_R(u)`, so
+   `ĝ − Δ ≤ S − m(B+1)`.
+2. `x` comes before `u`, in adjacent blocks. The two cuts then force the path to touch four blocks,
+   so `S ≥ m(2B+1)`. Use `ĝ ≤ D`.
+3. `x` is at or after `u`. The path crosses a whole block twice, so `S ≥ 2·m(B+1)`. Use `ĝ ≤ D`.
+
+**Result.** With
+
+```
+η(B) = min( 1,  2·m(B+1)/D − 1,  m(2B+1)/D − 1 ),
+```
+
+every shot satisfies `ĝ ≤ 2W^c − η·D`. For an outer code of distance `D_o` (noiseless checks,
+minimum-weight outer decoder), every outer failure then has inner fault weight at least
+`η·D·D_o/2`.
+- `η = 1` preserves the full distance.
+- `η < 1` keeps at least the fraction `η`.
+- For post-selection with `η = 1`, a kept logical error has weight at least `(D + τ)/2`, the same as
+  with the exact gap.
+
+**Choosing `B`.** `B_min` is the smallest `B ≤ 2d` with `η(B) = 1`. Compute it at index-build time
+from a **reference DEM of `2d` rounds**, never from the full tower:
+
+1. Generate the reference with the same circuit generator, including the initialisation and the final
+   readout, because the lightest logical can sit in either end layer. Take `D` from it.
+2. Compute `m(k)` for `k ≤ d`, minimising over every `s` in the reference.
+3. Extend with `m(k) = max_{1 ≤ a ≤ d} [ m(a) + m(k−a) ]`. This is a valid lower bound: a path that
+   climbs `k` rounds first climbs `a` of them and then the other `k−a`. So the resulting `η` is
+   also a lower bound.
+4. Store `B_min`, `η`, `D` and `m(·)` in the index. If no `B ≤ 2d` reaches `η = 1`, use `B = 2d`,
+   store the `η` reached, and print a warning.
+
+If the noise varies along the tower, the reference must contain every kind of round that occurs.
+
+When one kind of round-crossing edge dominates, `m(k) = k·w_⊥` and
+`B_min = ⌈D/w_⊥ − 1/2⌉`. Noisier syndrome measurements lower `w_⊥` and raise `B_min`. Then
+`η(2d) = 1` exactly when `D/w_⊥ ≤ 2d + 1/2`, so the cap can fail under very strong measurement
+noise.
+
+**Computed values**, stim `rotated_memory_x`, uniform noise, `2d`-round reference (`B_min` agrees
+with the value from a `6d`-round tower in every row):
+
+| d | η(d), p = 1e-3 | B_min, p = 1e-3 | η(d), p = 3e-3 | B_min, p = 3e-3 |
+|---|---|---|---|---|
+| 5 | 1 | 5 | 1 | 5 |
+| 7 | 1 | 7 | 1 | 7 |
+| 9 | 0.993 | 10 | 0.965 | 10 |
+| 11 | 0.966 | 12 | 0.937 | 12 |
+| 13 | 0.947 | 14 | 0.917 | 14 |
+| 15 | 0.934 | 16 | 0.902 | 16 |
+| 17 | 0.923 | 18 | 0.891 | 19 |
+
+`η(2d) = 1` in every row. With only the syndrome-measurement noise raised 10× (`p = 1e-3`), `B_min`
+at `d = 17` rises to 23. Do not hard-code `B = d` or `d + 1`.
+
+**Check of the Step 2 bound:** about 6,300 prototype shots at `d = 9` with `B = 2..5`. The optimal
+path touched three or more blocks in 2,663 (shot, `B`) cases, and the walk was missed in 1,272 of
+them. The bound was never violated.
+
+**How often walks are missed.** Python prototype, exact distances, 4d-round towers, full search
+versus the window minimum:
+
+| d, p | shots | B ≈ d/2 | B ≈ 3d/4 | B = d |
+|---|---|---|---|---|
+| 9, 1e-3 | 3996 | 0.53% | 0.05% | 0 |
+| 9, 3e-3 | 2367 | 1.9% | 0.04% | 0 |
+| 13, 1e-3 | 1495 | 0.20% | 0.13% | 0 |
+| 17, 1e-3 | 1483 | 0.13% | 0 | 0 |
+
+The prototype skipped 0.1–5% of shots, where its dual-free solver met a negative cycle (probably
+blossoms). Zero misses at `d = 17` means only "below about 0.2%".
+
+### 10.5 Index for windows
+
+- **Never build the index from an isolated `2B`-round DEM.** Paths that leave the window can be
+  shorter, so its distances can be too long near the cuts, which breaks §6 rule 4.
+- Build three variants from a short padded DEM: bottom, bulk and top of the tower. The bulk variant
+  is reused at every height by translation. Check that doubling the padding changes no distance.
+- Never build the index from the full tower either: its length is not known at compile time. The
+  padded DEM covers one window plus padding, so it is taller than the `2d`-round reference DEM of
+  §10.4, which is used only to choose `B`.
+- All blocks and all variants must share one `normalising_constant` (§2.1).
+- **Drop defects of the other check type.** X-type and Z-type detectors form two disconnected
+  components of the detector graph, and only one of them touches `L` (X-type for a memory-X
+  experiment, Z-type for memory-Z). Defects in the other component can never lie on an `L`–`R`
+  walk. They must still be decoded. In the prototype at
+  `d = 17`, `p = 1e-3`, 48 of 89 defects per `d` rounds were relevant. Filter by component when
+  exporting the snapshot, and use the same filter in single-block fastgap if it is not already
+  there.
+
+### 10.6 Late changes and pruning
+
+A fusion can occasionally reach back into an exported window.
+
+- `F_b` reports every defect whose `mate`, radius or blossom ancestry changed. Re-export and rerun
+  each window that contains one. The argument in §10.4 assumes that all windows see the same final
+  duals, so do not skip dual-only changes.
+- Keep `G_b` **per window** and overwrite it on a rerun. Do not fold it into a single running
+  minimum, because a stale value could never be removed.
+- The gap of the prefix up to block `b` is available once all windows up to `b` have finished.
+  Track this with a completed-up-to counter. It is provisional until no later fusion can reach
+  those windows; log how far back fusions reach.
+
+**Shared pruning (optional, off by default).** Start a search with `best = cap`, where `cap` is the
+current minimum over windows. If nothing cheaper is found, store `(cap, censored)`. The tower
+minimum is unchanged. If a rerun later raises the minimum above some window's `cap`, rerun that
+window too. Do not use this when per-window gaps are needed.
+
+**Early discard.** For post-selection at `τ`, discard the shot once a window with settled mates has
+`G_b < τ`.
+
+### 10.7 Sizing at `d = B = 17`, `p = 1e-3`, 1 µs rounds
+
+These are planning estimates for the real-time target. They were made for `B = 17`. The default is
+now `B_min = 18`, which adds about 12% to `G_b` and 6% to the block period.
+
+A block arrives every 17 µs.
+
+| Job | Time per block | Source |
+|---|---|---|
+| `P_b` | ~8 µs | paper, median |
+| `F_b` | ~2 µs | guess **(measure)** |
+| `G_b` on 34 rounds | ~40 µs | 10 µs for 17 rounds, scaled as n² **(measure)** |
+
+Queueing simulation: log-normal job times, p99/median of 1.8 (`P`), 3 (`F`) and 1.6 (`G`), 60 blocks,
+one matcher core. Latency is from the last syndrome round to the final value.
+
+| `G` median | gap workers | worker load | latency p50 / p99 |
+|---|---|---|---|
+| 40 µs | 3 | 80% | 61 / 87 µs |
+| 40 µs | 4 | 60% | 56 / 80 µs |
+| 48 µs | 4 | 72% | 66 / 97 µs |
+| 60 µs | 4 | 90% | 88 / 128 µs |
+| 76 µs | 4 | 114% | unstable |
+| 76 µs | 5 | 91% | 107 / 154 µs |
+
+**Default: 5 cores, 1 matcher + 4 gap workers.** This holds while the mean of `G_b` is below about
+60 µs and the matcher core keeps up (§10.3). Mid-stream, a window finishes about `17 + 8 + 2 + 40 ≈ 67` µs after its last round, because
+it waits for the next block.
+
+### 10.8 Order of work and tests
+
+1. **Benchmark first:** single-thread fastgap on `2·B_min`-round windows at `d = 17` (mean and p99),
+   the primary decode of one block, with
+   and without the check-type filter, and the time of one fusion. Revise §10.7 before building
+   further.
+2. Non-destructive extraction. Test: bit-identical `mate`, `rho` and ancestry to §5.1.
+3. Fusion. Test: `W*` equals a monolithic decode of the whole tower on every shot.
+4. Windows, run sequentially, compared with a monolithic §3 search on the same tower, same final
+   dual state and same distance estimates:
+   - `gap_win ≥ Δ_σ,H` on every shot;
+   - equality whenever the monolithic optimal walk fits in one window;
+   - `gap_win ≤ 2W^c − η·d_LR` on **every** shot, in integer units, with `W^c = W* + gap_exact`.
+     Round `η·d_LR` down. A violation is a bug or an error in the proof of §10.4: stop and
+     investigate. Also run it with deliberately small `B`, where missed walks are common;
+   - `B_min` from the `2d`-round reference equals the value from a `6d`-round one, for each `d`;
+   - log the miss rate, the miss size, and `gap_win > gap_exact` events. These events are
+     **expected to be possible** and are not a bug, unlike in §6 rule 1.
+5. Threads. Test: results identical for every worker count and completion order, including forced
+   reruns.

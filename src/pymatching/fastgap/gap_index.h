@@ -83,6 +83,10 @@ class GapIndex {
     static std::shared_ptr<GapIndex> create_from_reference_edges(
         size_t num_detectors, size_t obs_detector, std::vector<RefEdge> edges);
 
+    /// An index over a synthetic graph that has no DEM of its own (the window variants of
+    /// CLAUDE.md §10.5). It can price and search, but not decode, save or load.
+    static std::shared_ptr<GapIndex> create_from_interior_graph(InteriorGraph graph, size_t observable);
+
     /// Computes the landmark potentials.
     void set_landmarks(std::vector<LandmarkSource> sources, const std::string& config);
 

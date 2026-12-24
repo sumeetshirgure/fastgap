@@ -33,6 +33,9 @@ void DualState::clear() {
     mate.clear();
     w_star = 0;
     obs_mask = 0;
+    detached.clear();
+    detached_h_l.clear();
+    detached_h_r.clear();
 }
 
 namespace {
@@ -48,32 +51,27 @@ dist_int frozen_radius(const pm::GraphFillRegion* region, pm::cumulative_time_in
     return y;
 }
 
-}  // namespace
+void release_defects(const DualState& out, DualStateScratch& scratch) {
+    for (auto d : out.defects)
+        scratch.defect_of_node[d] = -1;
+}
 
-void extract_dual_state(
-    pm::Mwpm& mwpm,
+/// Clears `out` and fills `out.defects` and `scratch.defect_of_node`. On error the scratch is clean.
+void index_defects(
+    const pm::MatchingGraph& graph,
     const std::vector<uint64_t>& detection_events,
-    size_t observable,
     DualState& out,
     DualStateScratch& scratch) {
-    if (!mwpm.flooder.negative_weight_detection_events.empty() || mwpm.flooder.negative_weight_sum != 0)
-        throw std::invalid_argument("fastgap v1 does not support graphs with negative edge weights.");
-
     out.clear();
-    auto& graph = mwpm.flooder.graph;
     if (scratch.defect_of_node.size() != graph.nodes.size())
         scratch.defect_of_node.assign(graph.nodes.size(), -1);
     scratch.blossom_ids.clear();
-    auto release = [&]() {
-        for (auto d : out.defects)
-            scratch.defect_of_node[d] = -1;
-    };
 
     // Validate and index the defects before flooding, so that a bad shot never leaves the Mwpm
     // half-processed.
     for (auto d : detection_events) {
         if (d >= graph.nodes.size()) {
-            release();
+            release_defects(out, scratch);
             throw std::invalid_argument(
                 "The detection event with index " + std::to_string(d) +
                 " does not correspond to a node in the graph, which only has " + std::to_string(graph.nodes.size()) +
@@ -82,20 +80,16 @@ void extract_dual_state(
         if (!(d + 1 > graph.is_user_graph_boundary_node.size() || !graph.is_user_graph_boundary_node[d]))
             continue;  // upstream skips detection events on user-declared boundary nodes
         if (scratch.defect_of_node[d] != -1) {
-            release();
+            release_defects(out, scratch);
             throw std::invalid_argument("duplicate detection event D" + std::to_string(d));
         }
         scratch.defect_of_node[d] = (int32_t)out.defects.size();
         out.defects.push_back((uint32_t)d);
     }
-    try {
-        process_timeline_until_completion(mwpm, detection_events);
-    } catch (...) {
-        release();
-        throw;
-    }
-    pm::cumulative_time_int now = mwpm.flooder.queue.cur_time;
+}
 
+/// Fills everything except `mate` and `obs_mask` from the frozen, unshattered regions.
+void read_duals(const pm::MatchingGraph& graph, pm::cumulative_time_int now, DualState& out, DualStateScratch& scratch) {
     // Walk each defect's leaf -> blossom_parent chain before anything is shattered.
     dist_int total = 0;
     for (size_t i = 0; i < out.defects.size(); i++) {
@@ -138,6 +132,31 @@ void extract_dual_state(
         out.rho.push_back(rho);
     }
     out.w_star = total;
+}
+
+}  // namespace
+
+void extract_dual_state(
+    pm::Mwpm& mwpm,
+    const std::vector<uint64_t>& detection_events,
+    size_t observable,
+    DualState& out,
+    DualStateScratch& scratch) {
+    if (!mwpm.flooder.negative_weight_detection_events.empty() || mwpm.flooder.negative_weight_sum != 0)
+        throw std::invalid_argument("fastgap v1 does not support graphs with negative edge weights.");
+
+    auto& graph = mwpm.flooder.graph;
+    auto release = [&]() {
+        release_defects(out, scratch);
+    };
+    index_defects(graph, detection_events, out, scratch);
+    try {
+        process_timeline_until_completion(mwpm, detection_events);
+    } catch (...) {
+        release();
+        throw;
+    }
+    read_duals(graph, mwpm.flooder.queue.cur_time, out, scratch);
 
     // Shatter with the upstream routine to get the matching.
     mwpm.flooder.match_edges.clear();
@@ -169,6 +188,84 @@ void extract_dual_state(
         if (out.mate[i] == INT32_MIN)
             throw InvariantViolation("defect left unmatched after shattering");
     }
+}
+
+void read_dual_state(
+    const pm::Mwpm& mwpm,
+    const std::vector<uint64_t>& detection_events,
+    size_t observable,
+    DualState& out,
+    DualStateScratch& scratch) {
+    const auto& graph = mwpm.flooder.graph;
+    index_defects(graph, detection_events, out, scratch);
+    read_duals(graph, mwpm.flooder.queue.cur_time, out, scratch);
+
+    size_t n = out.defects.size();
+    out.mate.assign(n, INT32_MIN);
+    pm::obs_int bit = (pm::obs_int)1 << observable;
+    const pm::DetectorNode* base = graph.nodes.data();
+    scratch.chain.clear();
+    for (size_t i = 0; i < n; i++) {
+        if (out.mate[i] != INT32_MIN)
+            continue;
+        const pm::GraphFillRegion* top = graph.nodes[out.defects[i]].region_that_arrived_top;
+        visit_region_matches(
+            top, top->match.edge.loc_from, top->match.edge.loc_to, top->match.edge.obs_mask, scratch.chain,
+            [&](const pm::GraphFillRegion* leaf, const std::vector<const pm::GraphFillRegion*>&,
+                const pm::DetectorNode* mate_node, pm::obs_int obs) {
+                int32_t v = scratch.defect_of_node[leaf->shell_area[0] - base];
+                if (v < 0 || out.mate[v] != INT32_MIN)
+                    throw InvariantViolation("defect visited twice while reading the matching");
+                if (mate_node == nullptr) {
+                    out.mate[v] = (obs & bit) ? MATE_L : MATE_R;
+                    out.obs_mask ^= obs;
+                } else {
+                    int32_t m = scratch.defect_of_node[mate_node - base];
+                    out.mate[v] = m;
+                    if (v < m)
+                        out.obs_mask ^= obs;
+                }
+            });
+    }
+    release_defects(out, scratch);
+}
+
+void filter_to_logical_component(
+    const DualState& in,
+    const std::vector<dist_int>& h_l,
+    const std::vector<dist_int>& h_r,
+    DualState& out,
+    std::vector<int32_t>& new_index) {
+    out.clear();
+    const size_t n = in.num_defects();
+    new_index.assign(n, -1);
+    for (size_t i = 0; i < n; i++) {
+        uint32_t d = in.defects[i];
+        if (is_inf(h_l[d]) || is_inf(h_r[d]))
+            continue;
+        new_index[i] = (int32_t)out.defects.size();
+        out.defects.push_back(d);
+        out.y_leaf.push_back(in.y_leaf[i]);
+        out.rho.push_back(in.rho[i]);
+        for (uint32_t a = in.anc_offset[i]; a < in.anc_offset[i + 1]; a++) {
+            out.anc_blossom.push_back(in.anc_blossom[a]);
+            out.anc_prefix.push_back(in.anc_prefix[a]);
+        }
+        out.anc_offset.push_back((uint32_t)out.anc_blossom.size());
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (new_index[i] < 0)
+            continue;
+        int32_t m = in.mate[i];
+        out.mate.push_back(m >= 0 ? new_index[m] : m);
+        if (m >= 0 && new_index[m] < 0)
+            throw InvariantViolation("matched defects lie in different graph components");
+    }
+    // Blossom ids are kept, so the blossom arrays are shared unchanged.
+    out.y_blossom = in.y_blossom;
+    out.blossom_depth = in.blossom_depth;
+    out.w_star = in.w_star;
+    out.obs_mask = in.obs_mask;
 }
 
 }  // namespace fastgap

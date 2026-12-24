@@ -68,6 +68,9 @@ set(FASTGAP_SOURCE_FILES
         src/pymatching/fastgap/gap_index.cc
         src/pymatching/fastgap/gap_decoder.cc
         src/pymatching/fastgap/exact.cc
+        src/pymatching/fastgap/stream_index.cc
+        src/pymatching/fastgap/stream_matcher.cc
+        src/pymatching/fastgap/stream_decoder.cc
         )
 
 set(FASTGAP_TEST_FILES
@@ -77,6 +80,7 @@ set(FASTGAP_TEST_FILES
         src/pymatching/fastgap/gap_index.test.cc
         src/pymatching/fastgap/gap_decoder.test.cc
         src/pymatching/fastgap/exact.test.cc
+        src/pymatching/fastgap/stream.test.cc
         )
 
 set(TEST_FILES

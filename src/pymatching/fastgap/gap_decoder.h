@@ -44,6 +44,12 @@ struct DecodeOptions {
     bool check = CHECKS_DEFAULT_ON;
     /// Keep the walk in the result (single-shot API).
     bool keep_walk = false;
+    /// Search only the defects of the graph component that touches both L and R (CLAUDE.md §10.5).
+    /// The result never depends on it; it only saves time.
+    bool filter_component = true;
+    /// Shared pruning (CLAUDE.md §10.6): look only for walks cheaper than `cap`. If there is none,
+    /// the result is (gap_lb = cap, censored).
+    dist_int cap = DIST_INF;
 };
 
 /// One step of the returned walk P_H: a hop from `from` to `to`. Endpoints are detector ids, or
@@ -71,24 +77,6 @@ struct GapResult {
     int64_t t_decode_ns = 0;
     int64_t t_gap_ns = 0;
     std::vector<Hop> walk;
-};
-
-/// Decoder state: the Mwpm plus scratch buffers reused across shots.
-struct GapWorker {
-    pm::Mwpm mwpm;
-    DualState ds;
-    DualStateScratch ds_scratch;
-    std::vector<uint64_t> events;
-    std::vector<dist_int> label;
-    std::vector<uint8_t> settled;
-    std::vector<int32_t> pred_state;
-    std::vector<int32_t> pred_hop;
-    std::vector<dist_int> row;  // exact pricing: distances from the current state to all detectors
-    InteriorGraph::AStarScratch astar;
-    // Per-shot pricing scratch.
-    std::vector<int32_t> act;             // exact pricing: active hop targets (defect indices), compacted
-    std::vector<int32_t> pos;             // exact pricing: position of each defect in `act`, or -1
-    std::vector<int32_t> top;             // top-level blossom of each defect, -1 if none
 };
 
 /// State of one shot's search with index pricing (CLAUDE.md §3.3, §3.4).
@@ -144,6 +132,50 @@ struct alignas(64) RowScratch {
     std::vector<dist_int> row;  // single-threaded search: the current row
 };
 
+/// Scratch buffers of one gap search, reused across shots or windows.
+struct SearchScratch {
+    std::vector<dist_int> label;
+    std::vector<uint8_t> settled;
+    std::vector<int32_t> pred_state;
+    std::vector<int32_t> pred_hop;
+    std::vector<dist_int> row;  // exact pricing: distances from the current state to all detectors
+    InteriorGraph::AStarScratch astar;
+    // Per-shot pricing scratch.
+    std::vector<int32_t> act;  // exact pricing: active hop targets (defect indices), compacted
+    std::vector<int32_t> pos;  // exact pricing: position of each defect in `act`, or -1
+    std::vector<int32_t> top;  // top-level blossom of each defect, -1 if none
+    RowCache cache;
+    std::vector<std::unique_ptr<RowScratch>> rows;  // one per thread of the team
+};
+
+/// The gap search (CLAUDE.md §3.3-§3.6) on a dual state. This is the only implementation: a single
+/// block and a window of a tower (§10.1) differ only in `ds` and `idx`. Fills the search fields of
+/// `res` (gap_lb, gap_ub, censored, walk and its diagnostics); leaves the decode fields alone.
+/// Shots with fewer than `parallel_grain` defects run on the calling thread only.
+void search_gap(
+    const GapIndex& idx,
+    const DualState& ds,
+    const DecodeOptions& options,
+    SpinTeam& team,
+    size_t parallel_grain,
+    SearchScratch& scratch,
+    GapResult& res);
+
+/// Debug invariants of CLAUDE.md §5.1: relays tight, sigma >= 0, d_hat <= dist. Throws
+/// InvariantViolation.
+void check_dual_invariants(const GapIndex& idx, const DualState& ds);
+
+/// Decoder state: the Mwpm plus scratch buffers reused across shots.
+struct GapWorker {
+    pm::Mwpm mwpm;
+    DualState ds;
+    DualState filtered;
+    std::vector<int32_t> filter_index;
+    DualStateScratch ds_scratch;
+    std::vector<uint64_t> events;
+    SearchScratch search;
+};
+
 class GapDecoder {
    public:
     /// `num_threads` threads cooperate on each shot's gap search (intra-shot parallelism); shots
@@ -178,8 +210,6 @@ class GapDecoder {
     std::shared_ptr<const GapIndex> index_;
     SpinTeam team_;
     GapWorker worker_;
-    RowCache cache_;
-    std::vector<std::unique_ptr<RowScratch>> scratch_;
 };
 
 /// Unpacks one bit-packed shot into detection events (dropping `ignored_detector` if given).

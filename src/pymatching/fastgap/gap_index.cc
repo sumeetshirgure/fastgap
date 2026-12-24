@@ -83,6 +83,22 @@ std::shared_ptr<GapIndex> GapIndex::create_from_reference_edges(
     return idx;
 }
 
+std::shared_ptr<GapIndex> GapIndex::create_from_interior_graph(InteriorGraph graph, size_t observable) {
+    auto idx = std::make_shared<GapIndex>();
+    idx->spec.kind = GraphSpec::FROM_INTERIOR_GRAPH;
+    idx->spec.num_detectors = graph.num_nodes;
+    idx->spec.observable = observable;
+    idx->spec.gauge.assign(graph.num_nodes, 0);
+    idx->graph = std::move(graph);
+    idx->h_l = idx->graph.side_potential(SIDE_L);
+    idx->h_r = idx->graph.side_potential(SIDE_R);
+    for (size_t x = 0; x < idx->graph.num_nodes; x++) {
+        if (!is_inf(idx->h_l[x]) && !is_inf(idx->h_r[x]))
+            idx->d_lr = std::min(idx->d_lr, idx->h_l[x] + idx->h_r[x]);
+    }
+    return idx;
+}
+
 void GapIndex::set_landmarks(std::vector<LandmarkSource> sources, const std::string& config) {
     size_t n = graph.num_nodes;
     for (auto& s : sources) {
@@ -135,6 +151,8 @@ dist_int GapIndex::exact_distance(uint32_t u, uint32_t v, InteriorGraph::AStarSc
 }
 
 pm::Mwpm GapIndex::make_mwpm() const {
+    if (spec.kind == GraphSpec::FROM_INTERIOR_GRAPH)
+        throw std::invalid_argument("this index prices windows only; it has no decode graph");
     std::lock_guard<std::mutex> lock(user_graph_mutex);
     return decode_user_graph.to_mwpm(pm::NUM_DISTINCT_WEIGHTS, false);
 }
@@ -213,6 +231,8 @@ struct Reader {
 void GapIndex::save(const std::string& path) const {
     if (!finalized)
         throw std::logic_error("cannot save an index before set_landmarks");
+    if (spec.kind == GraphSpec::FROM_INTERIOR_GRAPH)
+        throw std::invalid_argument("window indices are saved as part of their StreamIndex");
     Writer w(path);
     w.out.write(MAGIC, sizeof(MAGIC));
     w.pod<uint32_t>(FORMAT_VERSION);

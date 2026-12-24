@@ -20,6 +20,9 @@ thread-affinity API, so `--pin` is a no-op here; pinning only takes effect on Li
 | `src/pymatching/fastgap/gap_index.{h,cc}` | §5.3 index: `h_L`, `h_R`, landmark potentials, exact local tables, save/load |
 | `src/pymatching/fastgap/gap_decoder.{h,cc}` | §3.3–3.6 dense Dijkstra over hop/relay states, the upper bound, diagnostics, batch decoding |
 | `src/pymatching/fastgap/exact.{h,cc}` | §5.2 two-decode baseline and the brute-force subset DP |
+| `src/pymatching/fastgap/stream_index.{h,cc}` | §10.5 layer template of a tower, window variants, padding check, `m(k)` and `η` |
+| `src/pymatching/fastgap/stream_matcher.{h,cc}` | §10.3 block decode, fusion, running `W*`, change tracking, window export |
+| `src/pymatching/fastgap/stream_decoder.{h,cc}` | §10.2, §10.6 window scheduling, gap workers, reruns, pruning, prefix value |
 | `src/pymatching/fastgap/thread_pool.h` | `SpinTeam` (the threads that share one shot's search) and `ThreadPool` (shot-parallel exact baseline) |
 | `src/pymatching/fastgap/fastgap.pybind.cc` | `fastgap._cpp_fastgap` (internal integer units only) |
 | `src/fastgap/` | Python API (`GapIndex`, `GapDecoder`, `exact_gap_batch`), landmark strategies, CLI |
@@ -362,7 +365,97 @@ Reading the tables:
 - The single-threaded gap stage is faster than before this change (d = 17: 29.5 → 18.9 µs
   median, including `gap_ub`), thanks to the target-indexed, branch-free relaxation.
 
+## Streaming (§10), 2026-12-23
+
+### Design choices
+
+- **Closed seams.** Until a seam is fused its edges are absent, and each node on it gets a temporary
+  boundary edge: `2⌊w/4⌋` on the lower side and the rest of `w` on the upper side (minimum over the
+  node's seam edges; only if shorter than its real boundary edge). The two shares add up to `w`, so
+  the merged graph starts out dual feasible, and both are even, so all collision times stay integers.
+  Matches to a seam are tagged with two bits of the observable mask, hence at most 62 observables.
+- **Fusion** restores the real boundary edges, adds the seam edges, turns the regions matched to the
+  seam into roots of alternating trees again, and resumes ordinary sparse blossom.
+- **One template.** The matcher's blocks and all window variants are assembled from one `2d`-round
+  reference DEM, so they share its normalising constant. Before use, `from_generator` compares the
+  assembled graph with one taller DEM from the generator.
+- **Padding is `B` rounds**, minus the halo of `halo_layers` (default `B // 2`) in which mates of
+  window defects are ordinary defects. Mates further out ("detached") keep only their exact boundary
+  distances, which is all a relay needs. `check_padding` compares the distances with those for doubled
+  padding. For the surface code it needs `B − halo_layers ≥ (d + 1) / 2`; an index that fails it is
+  refused.
+- **Blocks are decoded one round late**: the first round of the next block shows that a block is not
+  the last one, whose top layers differ.
+- **Short towers** (at most `3B` rounds) get an index of their own, built on first use or with
+  `StreamIndex.prepare`. The minimum is 4 rounds.
+- **Reruns.** Windows holding a defect whose mate, radius or blossom ancestry changed, or whose mate's
+  did, are exported and searched again.
+- With a threshold, a search that ends before it reaches the threshold reports its exact value with
+  `censored=False`, even if that value is above the threshold. Single-block fastgap does the same.
+
+### Tests (§10.8)
+
+`stream.test.cc` and `tests/fastgap/stream_test.py`; both run with the invariant checks on. On every
+shot: `W*` equals the monolithic decode (so do predictions when the gap is not 0), `gap_win ≥ Δ_σ,H`,
+equality with it when the monolithic walk fits in one window, and `gap_win ≤ 2W^c − η·d_LR` in
+integers. The last one also holds for deliberately small `B` (`η < 1`), where walks are missed. A
+single window never exceeds the exact gap. `B_min` from `2d` and `6d` rounds agree for d = 5, 7, 9.
+Results do not depend on the number of workers, their order, forced reruns or pruning. The tests cover
+d = 3, 5 and 9. At d = 17, p = 1e-3 the same checks passed once on 500 towers each of 36 and 73 rounds.
+
+### Stage times, d = 17, p = 1e-3, `B_min` = 18
+
+One thread, 600 towers of 12 blocks, `benchmarks/fastgap/stream_stages.py`:
+
+| Stage | mean | median | p99 | §10.7 estimate |
+|---|---|---|---|---|
+| `P_b`, primary decode | 13.9 µs | 13.5 | 23.3 | ~8 |
+| `F_b`, fusion with record update | 8.6 µs | 8.4 | 12.3 | ~2 |
+| window export | 3.0 µs | 3.3 | 4.7 | – |
+| `G_b`, window search (102 defects on average) | 22.0 µs | 21.5 | 36.9 | ~40 |
+
+- **The matcher core does not keep up with 1 µs rounds**: `P_b + F_b +` export is 25.6 µs per 18 µs
+  block. §10.7 assumed 10 µs. The searches are cheaper than planned, about 1.2 cores' worth.
+  `fusion_core=True` moves fusion and export to a core of their own, see below.
+- Dropping the other check type (§10.5) takes the gap stage of a 36-round memory from 38.1 to 23.0 µs
+  (mean). The filter is now also in single-block fastgap: with identical results on 26,000 shots, its
+  gap stage at d = 17, 17 rounds, T = 1 went from 10.5 to 7.4 µs (median). The tables above predate it.
+- When all data is available at once, the value arrives 65 µs (median; p99 88) after the last round with
+  2 workers. 4 workers are no faster, and one worker is slower than none (89 against 76 µs).
+- Fusions changed only the block just below the seam (90%) or nothing older. No window was rerun.
+
+### Real-time runs: 1 decode + 1 fusion + 2 gap cores
+
+`StreamDecoder(index, num_gap_workers=2, fusion_core=True)`: the calling thread only decodes blocks.
+Every block carries the memory of its own regions, which goes back to the block when the tower is
+reset. ThreadSanitizer reports no races in the threaded stream tests.
+
+`benchmarks/fastgap/stream_realtime.py`, p = 1e-3, one round per µs. Latency runs from the last round to
+the final value, median / p99. "One matcher" is 1 decode-and-fuse core + 3 gap cores. All results
+equal those of the sequential decoder.
+
+| d (B) | blocks | pipeline latency | load decode / fusion / gap | one matcher |
+|---|---|---|---|---|
+| 11 (12) | 50 | 19 / 44 µs | 35 / 49 / 14% | 19 / 39 µs |
+| 11 (12) | 200 | 22 / 59 µs | 47 / 53 / 14% | falls behind (0.2 µs per block) |
+| 13 (14) | 50 | 30 / 48 µs | 54 / 60 / 23% | falls behind (1.9 µs per block) |
+| 13 (14) | 200 | 35 / 76 µs | 70 / 67 / 23% | falls behind (4.9 µs per block) |
+| 15 (16) | 50 | 52 / 204 µs | 82 / 74 / 41% | falls behind (8.7 µs per block) |
+| 15 (16) | 200 | **falls behind** (1.0 µs per block) | 100 / 84 / 40% | falls behind (12.2 µs per block) |
+
+- 1000 towers per row of 50 blocks, 300 per row of 200.
+- At d = 15 and 50 blocks the pipeline passes the 1% criterion, but its lag still grows by 0.1 µs per
+  block, so it is marginal.
+- **Decoding a block gets slower in taller towers**: at d = 15 from 8.7 µs (12 blocks) to 16 µs (200) for
+  the same work. The decoder keeps all blocks of a tower in memory, so this is probably cache misses;
+  that has not been verified. The stage times for d = 17 above are for 12 blocks.
+
 ## Known gaps / not done
+
+- **Streaming with noise that varies in time** is not supported: every bulk round must be the same,
+  and other towers are refused. The experiment plan's towers of mixed strength need more templates.
+- **Streaming in real time** works up to d = 13 at p = 1e-3 (1 µs rounds); see "Real-time runs".
+- **The inequality of §10.4** is tested, but its proof has not been reviewed.
 
 - **The real cultivation escape-stage DEM has not been tested.** The DEM comes from Gidney's
   `magic-state-cultivation` repository, which is not available in this environment. What is in

@@ -43,12 +43,12 @@ inline int64_t elapsed_ns(std::chrono::steady_clock::time_point a, std::chrono::
 struct Pricer {
     const GapIndex& idx;
     const DualState& ds;
-    GapWorker& w;
+    SearchScratch& w;
     Pricing mode;
     int32_t row_state = INT32_MIN;
     size_t n = 0;
 
-    Pricer(const GapIndex& idx, const DualState& ds, GapWorker& w, Pricing mode)
+    Pricer(const GapIndex& idx, const DualState& ds, SearchScratch& w, Pricing mode)
         : idx(idx), ds(ds), w(w), mode(mode), n(ds.num_defects()) {
         w.top.resize(n);
         for (size_t i = 0; i < n; i++)
@@ -59,7 +59,7 @@ struct Pricer {
         w.act.clear();
         w.pos.assign(n, -1);
         for (size_t i = 0; i < n; i++) {
-            if (ds.mate[i] != MATE_L) {
+            if (ds.mate[i] != MATE_L && ds.mate[i] != MATE_SEAM) {
                 w.pos[i] = (int32_t)w.act.size();
                 w.act.push_back((int32_t)i);
             }
@@ -88,6 +88,8 @@ struct Pricer {
         if (x < 0 || row_state == x)
             return;
         row_state = x;
+        if (ds.is_detached(x))
+            return;  // no hops to other defects; price_at never reads the row
         w.row = idx.graph.dijkstra({{ds.defects[x], 0}});
     }
 
@@ -95,6 +97,8 @@ struct Pricer {
     /// position p (requires begin_row(x)).
     inline dist_int price_at(int32_t x, size_t p) const {
         int32_t j = w.act[p];
+        if (ds.is_detached(x) || ds.is_detached(j))
+            return DIST_INF;
         return reduce(x, j, w.row[ds.defects[j]]);
     }
 
@@ -124,8 +128,16 @@ struct Pricer {
         return reduce(i, j, d);
     }
 
+    /// Exact boundary distances of a defect.
+    inline dist_int h_l(int32_t i) const {
+        return ds.is_detached(i) ? ds.detached_h_l[i] : idx.h_l[ds.defects[i]];
+    }
+    inline dist_int h_r(int32_t i) const {
+        return ds.is_detached(i) ? ds.detached_h_r[i] : idx.h_r[ds.defects[i]];
+    }
+
     inline dist_int from_l(int32_t j) const {
-        dist_int h = idx.h_l[ds.defects[j]];
+        dist_int h = h_l(j);
         if (is_inf(h))
             return DIST_INF;
         dist_int s = h - ds.rho[j];
@@ -135,7 +147,7 @@ struct Pricer {
     inline dist_int to_r(int32_t i) const {
         if (i == STATE_L)
             return idx.d_lr;
-        dist_int h = idx.h_r[ds.defects[i]];
+        dist_int h = h_r(i);
         if (is_inf(h))
             return DIST_INF;
         dist_int s = h - ds.rho[i];
@@ -151,8 +163,9 @@ struct InternalHop {
     bool exact;
 };
 
-/// Debug invariants of CLAUDE.md §5.1: relays tight, sigma >= 0, d_hat <= dist.
-void check_dual_invariants(const GapIndex& idx, const DualState& ds, GapWorker& w) {
+}  // namespace
+
+void check_dual_invariants(const GapIndex& idx, const DualState& ds) {
     size_t n = ds.num_defects();
     for (size_t i = 0; i < n; i++) {
         uint32_t u = ds.defects[i];
@@ -199,8 +212,6 @@ void check_dual_invariants(const GapIndex& idx, const DualState& ds, GapWorker& 
     }
 }
 
-}  // namespace
-
 void unpack_shot(
     const uint8_t* shot, size_t bytes_per_shot, size_t num_detectors, size_t ignored_detector,
     std::vector<uint64_t>& out) {
@@ -241,9 +252,10 @@ inline bool better(dist_int c, int64_t it, int32_t hop, dist_int best, int64_t b
 }
 
 /// Dense Dijkstra with exact pricing (CLAUDE.md §3.3, §5.2). State index n is "standing at L".
-SearchOutcome exact_search(const DualState& ds, GapWorker& w, Pricer& pricer, dist_int tau) {
+SearchOutcome exact_search(const DualState& ds, SearchScratch& w, Pricer& pricer, dist_int tau, dist_int cap) {
     const int32_t n = (int32_t)ds.num_defects();
     SearchOutcome out;
+    out.best = cap;
     int64_t best_iter = -1;
     for (int64_t iter = 0;; iter++) {
         int32_t x = -1;
@@ -357,7 +369,7 @@ void setup_row_cache(const GapIndex& idx, const DualState& ds, RowCache& c, bool
 /// Prices the hops from state x (n is L) to every target into `row`, saturated at `cap`; the
 /// hop from x to itself is not allowed and gets `cap`. Same prices as Pricer::begin_row.
 template <typename RowT>
-void compute_row(const GapIndex& idx, const DualState& ds, const Pricer& pricer, const GapWorker& w,
+void compute_row(const GapIndex& idx, const DualState& ds, const Pricer& pricer,
                  const RowCache& c, RowScratch& sc, int32_t x, RowT* row, dist_int cap) {
     const int32_t n = (int32_t)ds.num_defects();
     const size_t a = c.num_targets;
@@ -385,12 +397,17 @@ void compute_row(const GapIndex& idx, const DualState& ds, const Pricer& pricer,
         row[p] = (RowT)std::min(pricer.reduce(x, c.tgt_u[p], lb32[p]), cap);
     if (c.tgt_pos[x] >= 0)
         row[c.tgt_pos[x]] = (RowT)cap;
+    if (!ds.detached.empty()) {
+        for (size_t p = 0; p < a; p++) {
+            if (ds.detached[x] || ds.detached[c.tgt_u[p]])
+                row[p] = (RowT)cap;
+        }
+    }
 }
 
 /// Prefetching thread: repeatedly claims the free state with the smallest published label and
 /// prices its row, until thread 0 finishes the search.
-void prefetch_rows(const GapIndex& idx, const DualState& ds, const Pricer& pricer, const GapWorker& w, RowCache& c,
-                   RowScratch& sc) {
+void prefetch_rows(const GapIndex& idx, const DualState& ds, const Pricer& pricer, RowCache& c, RowScratch& sc) {
     const size_t ns = c.num_states;
     const size_t a = c.num_targets;
     while (!c.done.load(std::memory_order_acquire)) {
@@ -410,7 +427,7 @@ void prefetch_rows(const GapIndex& idx, const DualState& ds, const Pricer& price
         uint32_t expected = RowCache::ROW_FREE;
         if (!c.row_state[pick].compare_exchange_strong(expected, RowCache::ROW_CLAIMED, std::memory_order_acq_rel))
             continue;
-        compute_row(idx, ds, pricer, w, c, sc, pick, c.rows.data() + (size_t)pick * a, c.cap);
+        compute_row(idx, ds, pricer, c, sc, pick, c.rows.data() + (size_t)pick * a, c.cap);
         c.row_state[pick].store(RowCache::ROW_READY, std::memory_order_release);
     }
 }
@@ -418,8 +435,8 @@ void prefetch_rows(const GapIndex& idx, const DualState& ds, const Pricer& price
 /// Dense Dijkstra with index pricing: the same iterations, prices and tie-breaks as
 /// exact_search (exact pricing). With `shared`, rows come from the prefetchers when ready.
 template <bool shared>
-SearchOutcome row_search(const GapIndex& idx, const DualState& ds, const Pricer& pricer, GapWorker& w, RowCache& c,
-                         RowScratch& sc, dist_int tau) {
+SearchOutcome row_search(const GapIndex& idx, const DualState& ds, const Pricer& pricer, SearchScratch& w, RowCache& c,
+                         RowScratch& sc, dist_int tau, dist_int cap) {
     using RowT = typename std::conditional<shared, int32_t, dist_int>::type;
     const int32_t n = (int32_t)ds.num_defects();
     const size_t a = c.num_targets;
@@ -440,6 +457,7 @@ SearchOutcome row_search(const GapIndex& idx, const DualState& ds, const Pricer&
     };
     size_t next_start = 0;
     SearchOutcome out;
+    out.best = cap;
     int64_t best_iter = -1;
     // Smallest unsettled label; each relaxation pass computes it for the next iteration.
     dist_int lmin = DIST_INF;
@@ -478,7 +496,7 @@ SearchOutcome row_search(const GapIndex& idx, const DualState& ds, const Pricer&
         // Row x: from a prefetcher, priced here, or (rarely) waited for.
         const RowT* row;
         if constexpr (!shared) {
-            compute_row(idx, ds, pricer, w, c, sc, x, sc.row.data(), DIST_INF);
+            compute_row(idx, ds, pricer, c, sc, x, sc.row.data(), DIST_INF);
             row = sc.row.data();
         } else {
             c.hint[x].store(DIST_INF, std::memory_order_relaxed);
@@ -486,7 +504,7 @@ SearchOutcome row_search(const GapIndex& idx, const DualState& ds, const Pricer&
             uint32_t st = c.row_state[x].load(std::memory_order_acquire);
             if (st == RowCache::ROW_FREE &&
                 c.row_state[x].compare_exchange_strong(st, RowCache::ROW_CLAIMED, std::memory_order_acq_rel)) {
-                compute_row(idx, ds, pricer, w, c, sc, x, slot, c.cap);
+                compute_row(idx, ds, pricer, c, sc, x, slot, c.cap);
                 c.row_state[x].store(RowCache::ROW_READY, std::memory_order_relaxed);
             } else {
                 while (c.row_state[x].load(std::memory_order_acquire) != RowCache::ROW_READY)
@@ -555,8 +573,6 @@ GapDecoder::GapDecoder(std::shared_ptr<const GapIndex> index, size_t num_threads
     if (!index_->finalized)
         throw std::invalid_argument("GapIndex has no landmarks yet (call set_landmarks first)");
     worker_.mwpm = index_->make_mwpm();
-    for (size_t t = 0; t < team_.size(); t++)
-        scratch_.push_back(std::make_unique<RowScratch>());
 }
 
 GapResult GapDecoder::decode(const std::vector<uint64_t>& detection_events, const DecodeOptions& options) {
@@ -588,29 +604,24 @@ void GapDecoder::decode_batch(
     }
 }
 
-void GapDecoder::decode_with(GapWorker& w, const std::vector<uint64_t>& events, const DecodeOptions& o, GapResult& res) {
-    const GapIndex& idx = *index_;
-    auto t0 = std::chrono::steady_clock::now();
-
-    // Stage 1: the ordinary, untruncated PyMatching decode, keeping the dual state.
-    extract_dual_state(w.mwpm, events, idx.spec.observable, w.ds, w.ds_scratch);
-    const DualState& ds = w.ds;
-    auto t1 = std::chrono::steady_clock::now();
-
-    pm::obs_int shift = (pm::obs_int)gauge_shift(idx.spec, events) << idx.spec.observable;
-    res.prediction = ds.obs_mask ^ shift;
-    res.w_star = ds.w_star;
-    res.num_defects = (uint32_t)ds.num_defects();
-    res.num_blossoms = (uint32_t)ds.num_blossoms();
-    if (o.check)
-        check_dual_invariants(idx, ds, w);
+void search_gap(
+    const GapIndex& idx,
+    const DualState& ds,
+    const DecodeOptions& o,
+    SpinTeam& team,
+    size_t parallel_grain,
+    SearchScratch& w,
+    GapResult& res) {
+    RowCache& cache = w.cache;
+    while (w.rows.size() < team.size())
+        w.rows.push_back(std::make_unique<RowScratch>());
 
     // Stage 2: dense Dijkstra over the |D| + 2 states "standing at x" (CLAUDE.md §3.3). With
     // several threads, thread 0 runs it while the others prefetch its price rows.
     const int32_t n = (int32_t)ds.num_defects();
     const bool index_pricing = o.pricing == Pricing::INDEX;
     // The shared rows hold int32 prices saturated at d_LR + 1, which must fit.
-    const bool parallel = index_pricing && team_.size() > 1 && (size_t)n >= parallel_grain &&
+    const bool parallel = index_pricing && team.size() > 1 && (size_t)n >= parallel_grain &&
                           idx.d_lr < (dist_int)std::numeric_limits<int32_t>::max() - 1;
     Pricer pricer(idx, ds, w, o.pricing);
 
@@ -621,6 +632,8 @@ void GapDecoder::decode_with(GapWorker& w, const std::vector<uint64_t>& events, 
             w.pred_state[j] = PRED_FREE_RELAY;
     }
     dist_int tau = o.threshold >= 0 ? o.threshold : DIST_INF;
+    // G <= d_LR always (the bare L-R chain), so a cap of d_LR or more prunes nothing.
+    dist_int cap = o.cap < idx.d_lr ? o.cap : DIST_INF;
     SearchOutcome so;
     if (!index_pricing) {
         // State index n is "standing at L".
@@ -631,18 +644,18 @@ void GapDecoder::decode_with(GapWorker& w, const std::vector<uint64_t>& events, 
             if (ds.mate[j] == MATE_L)
                 w.label[j] = 0;
         }
-        so = exact_search(ds, w, pricer, tau);
+        so = exact_search(ds, w, pricer, tau, cap);
     } else if (!parallel) {
-        setup_row_cache(idx, ds, cache_, false);
-        so = row_search<false>(idx, ds, pricer, w, cache_, *scratch_[0], tau);
+        setup_row_cache(idx, ds, cache, false);
+        so = row_search<false>(idx, ds, pricer, w, cache, *w.rows[0], tau, cap);
     } else {
-        setup_row_cache(idx, ds, cache_, true);
-        team_.run(team_.size(), [&](size_t t) {
+        setup_row_cache(idx, ds, cache, true);
+        team.run(team.size(), [&](size_t t) {
             if (t == 0) {
-                so = row_search<true>(idx, ds, pricer, w, cache_, *scratch_[0], tau);
-                cache_.done.store(true, std::memory_order_release);
+                so = row_search<true>(idx, ds, pricer, w, cache, *w.rows[0], tau, cap);
+                cache.done.store(true, std::memory_order_release);
             } else {
-                prefetch_rows(idx, ds, pricer, w, cache_, *scratch_[t]);
+                prefetch_rows(idx, ds, pricer, cache, *w.rows[t]);
             }
         });
     }
@@ -653,7 +666,7 @@ void GapDecoder::decode_with(GapWorker& w, const std::vector<uint64_t>& events, 
 
     if (best <= stop_label) {
         res.gap_lb = best;
-        res.censored = false;
+        res.censored = best_from == INT32_MIN && !is_inf(cap);  // nothing cheaper than the cap
     } else {
         // Every unsettled label is >= tau, so the answer is >= tau (CLAUDE.md §3.6).
         res.gap_lb = tau;
@@ -672,10 +685,10 @@ void GapDecoder::decode_with(GapWorker& w, const std::vector<uint64_t>& events, 
                 h.price = h.dhat = idx.d_lr;
             } else if (a == STATE_L) {
                 h.price = pricer.from_l(b);
-                h.dhat = idx.h_l[ds.defects[b]];
+                h.dhat = pricer.h_l(b);
             } else if (b == END_R) {
                 h.price = pricer.to_r(a);
-                h.dhat = idx.h_r[ds.defects[a]];
+                h.dhat = pricer.h_r(a);
             } else {
                 h.price = pricer.hop(a, b, h.exact, &h.dhat);
             }
@@ -763,9 +776,9 @@ void GapDecoder::decode_with(GapWorker& w, const std::vector<uint64_t>& events, 
                 if (h.from == STATE_L && h.to == END_R) {
                     d = idx.d_lr;
                 } else if (h.from == STATE_L) {
-                    d = idx.h_l[ds.defects[h.to]];
+                    d = pricer.h_l(h.to);
                 } else if (h.to == END_R) {
-                    d = idx.h_r[ds.defects[h.from]];
+                    d = pricer.h_r(h.from);
                 } else if (h.exact) {
                     d = h.dhat;
                 } else {
@@ -800,10 +813,37 @@ void GapDecoder::decode_with(GapWorker& w, const std::vector<uint64_t>& events, 
                 res.walk.push_back({code(h.from), code(h.to), h.price, h.exact});
         }
     }
+}
+
+void GapDecoder::decode_with(GapWorker& w, const std::vector<uint64_t>& events, const DecodeOptions& o, GapResult& res) {
+    const GapIndex& idx = *index_;
+    auto t0 = std::chrono::steady_clock::now();
+
+    // Stage 1: the ordinary, untruncated PyMatching decode, keeping the dual state.
+    extract_dual_state(w.mwpm, events, idx.spec.observable, w.ds, w.ds_scratch);
+    const DualState& ds = w.ds;
+    auto t1 = std::chrono::steady_clock::now();
+
+    pm::obs_int shift = (pm::obs_int)gauge_shift(idx.spec, events) << idx.spec.observable;
+    res.prediction = ds.obs_mask ^ shift;
+    res.w_star = ds.w_star;
+    res.num_defects = (uint32_t)ds.num_defects();
+    res.num_blossoms = (uint32_t)ds.num_blossoms();
+    if (o.check)
+        check_dual_invariants(idx, ds);
+
+    // Stage 2: the gap search on the component that can carry a logical (CLAUDE.md §10.5).
+    const DualState* searched = &ds;
+    if (o.filter_component) {
+        filter_to_logical_component(ds, idx.h_l, idx.h_r, w.filtered, w.filter_index);
+        searched = &w.filtered;
+    }
+    search_gap(idx, *searched, o, team_, parallel_grain, w.search, res);
     auto t2 = std::chrono::steady_clock::now();
     res.t_decode_ns = elapsed_ns(t0, t1);
     res.t_gap_ns = elapsed_ns(t1, t2);
 }
+
 
 }  // namespace fastgap
 }  // namespace pm
