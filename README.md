@@ -111,6 +111,38 @@ of `2B` rounds, and a walk that needs more is missed. On every shot
 `B` is the smallest one with `η = 1`. The proof (`CLAUDE.md` §10.4) has not been reviewed; the
 tests check the inequality on every shot. All bulk rounds must have the same noise.
 
+#### Real-time results
+
+Four cores of an Apple M5 Pro: one decodes blocks, one fuses them, and two search the windows for the gap
+(`StreamDecoder(idx, num_gap_workers=2, fusion_core=True)`). One round arrives every µs. Latency runs from
+the last round to the final correction and `gap_win`. Load is the share of the time in which a core is busy.
+
+| d | p | rounds | shots | latency (median / p99 / p99.9) | load: decode / fusion / gap | late shots |
+|---|---|---|---|---|---|---|
+| 9 | 5e-4 | 1,800 | 10,000 | 9.9 / 25.4 / 142 µs | 15 / 38 / 5% | 14 |
+| 9 | 5e-4 | 9,000 | 2,000 | 13.6 / 33.8 / 188 µs | 19 / 46 / 5% | 3 |
+| 9 | 1e-3 | 2,000 | 10,000 | 13.3 / 27.2 / 176 µs | 29 / 41 / 8% | 18 |
+| 9 | 1e-3 | 10,000 | 2,000 | 16.8 / 50.5 / 234 µs | 35 / 48 / 8% | 9 |
+| 11 | 5e-4 | 2,400 | 10,000 | 13.9 / 26.2 / 106 µs | 25 / 41 / 7% | 9 |
+| 11 | 5e-4 | 12,000 | 2,000 | 17.2 / 28.0 / 151 µs | 28 / 48 / 7% | 3 |
+| 11 | 1e-3 | 2,400 | 10,000 | 22.0 / 35.1 / 121 µs | 47 / 52 / 13% | 11 |
+| 11 | 1e-3 | 12,000 | 2,000 | 25.4 / 41.8 / 198 µs | 53 / 58 / 14% | 5 |
+| 13 | 5e-4 | 2,800 | 10,000 | 20.7 / 34.1 / 96 µs | 36 / 51 / 10% | 6 |
+| 13 | 5e-4 | 14,000 | 2,000 | 24.2 / 40.0 / 138 µs | 39 / 58 / 10% | 2 |
+| 13 | 1e-3 | 2,800 | 10,000 | 35.5 / 76.9 / 375 µs | 72 / 66 / 23% | 31 |
+| 13 | 1e-3 | 14,000 | 2,000 | 38.7 / 100.3 / 2,288 µs | 77 / 71 / 23% | 14 |
+
+- **The pipeline keeps up at every setting**: in the typical shot the delay does not build up from block to
+  block. The median latency is 3–4 µs higher in the memories that are five times longer.
+- All 72,000 shots gave exactly the results of the decoder without time pressure. On 2,400 of them `W*` was
+  also compared with PyMatching on the whole memory, with no differences.
+- Late shots took longer than ten block periods (90–140 µs), at worst 32 ms. None was late in all three
+  replays, which points to interruptions by the machine rather than to the shot. macOS cannot reserve cores.
+- At p = 1e-3, d = 15 falls behind on long memories (3,200 rounds; see `NOTES.md`).
+
+`gap_win` is not certified for these lengths, see above. The script and the full summary, with stage times
+and gap percentiles, are in `benchmarks/streaming/`.
+
 Landmark placement is pluggable (`fastgap.landmarks`). It changes only how tight the bound is,
 never whether it is valid.
 

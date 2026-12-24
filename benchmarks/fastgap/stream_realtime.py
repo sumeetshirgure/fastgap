@@ -18,7 +18,6 @@ import json
 import numpy as np
 
 import fastgap
-from fastgap import _cpp_fastgap
 from stream_stages import circuit
 
 SETUPS = {"pipeline": (2, True), "one_matcher": (3, False)}
@@ -75,7 +74,6 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out")
     args = ap.parse_args()
-    _cpp_fastgap.pin_current_thread(0)  # macOS: only asks for a fast core
     out = {"p": args.p, "round_ns": args.round_ns, "blocks": args.blocks, "results": []}
     for d in args.distances:
         idx = fastgap.StreamIndex.from_generator(lambda r: circuit(d, args.p, r), d)
