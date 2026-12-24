@@ -1,0 +1,30 @@
+{
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "os": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+    "compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+    "build_type": "Release (CMake: -O3 -DNDEBUG)",
+    "python": "3.14.7",
+    "numpy": "2.5.5",
+    "stim": "1.16.0",
+    "sinter": "1.16.0"
+  },
+  "load_average_before": [
+    2.9990234375,
+    4.28125,
+    2.970703125
+  ],
+  "load_average_after": [
+    1.34912109375,
+    3.27001953125,
+    2.74169921875
+  ],
+  "shots": 30000,
+  "threads": [
+    1,
+    2,
+    4,
+    8
+  ]
+}

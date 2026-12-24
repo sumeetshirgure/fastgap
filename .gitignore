@@ -37,3 +37,7 @@ build.ninja
 .venv
 benchmarks/fastgap/dems
 benchmarks/fastgap/indices
+
+# Experiments: per-shot records, circuits and indices are too large for GitHub.
+# Summaries, small CSV tables and plots live in experiments/results/ and are tracked.
+experiments/raw/
