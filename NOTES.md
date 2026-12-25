@@ -23,6 +23,7 @@ thread-affinity API, so `--pin` is a no-op here; pinning only takes effect on Li
 | `src/pymatching/fastgap/stream_index.{h,cc}` | §10.5 layer template of a tower, window variants, padding check, `m(k)` and `η` |
 | `src/pymatching/fastgap/stream_matcher.{h,cc}` | §10.3 block decode, fusion, running `W*`, change tracking, window export |
 | `src/pymatching/fastgap/stream_decoder.{h,cc}` | §10.2, §10.6 window scheduling, gap workers, reruns, pruning, prefix value |
+| `src/pymatching/fastgap/tower_windows.{h,cc}` | offline windowed gap for noise that varies in time, and the certified exact gap |
 | `src/pymatching/fastgap/thread_pool.h` | `SpinTeam` (the threads that share one shot's search) and `ThreadPool` (shot-parallel exact baseline) |
 | `src/pymatching/fastgap/fastgap.pybind.cc` | `fastgap._cpp_fastgap` (internal integer units only) |
 | `src/fastgap/` | Python API (`GapIndex`, `GapDecoder`, `exact_gap_batch`), landmark strategies, CLI |
@@ -454,6 +455,31 @@ Longer runs at d = 9, 11, 13 and p = 5e-4, 1e-3 are in `benchmarks/streaming/`. 
 are late (ten block periods or more), but none is late in all of three replays. In a separate comparison,
 raising the priority of the decode thread made no measurable difference to them.
 
+## Towers with time-varying noise, offline (branch `e2-e3-concatenation`, 2026-12-25)
+
+`StreamIndex` refuses noise that varies between rounds, and experiment E3 needs it.
+`fastgap.TowerDecoder` (`tower_windows.{h,cc}`, `src/fastgap/tower.py`) computes the same windowed value
+`gap_win` offline. The streaming code is unchanged.
+
+- It decodes the whole tower at once, so all windows see one final dual state, as §10.4 assumes. Each
+  window is exported with its halo and searched with the ordinary `search_gap`.
+- A window's index is a slice of the tower's own graph: the window, its halo, and padding. Construction
+  checks that boundary distances equal the tower's and that doubling the padding changes no distance
+  inside the halo. The default padding is `B` and doubles until this holds: next to a noisy round, `B`
+  rounds can be too few. Windows with identical slices share one index.
+- `choose_block_rounds` takes the reference DEM of §10.4, which must contain every kind of round.
+- `decode_batch(certify_gap=True)` also returns the **exact** gap without a second decode. It runs the
+  §3.3 search on the whole tower with exact distances (Dijkstra balls, pruned by the best walk so far),
+  giving `Δ_σ`, and evaluates that walk, giving `cost(P)`. `Δ_σ <= Δ <= cost(P)`, so equality proves the
+  gap. Otherwise branch and bound over simple walks finds the minimum of `cost(P)`, which is the gap by
+  §3.1. It returns -1 if a budget runs out; callers then use the baseline. It equals the two-decode gap
+  in integers on every test shot, including random blossom-heavy grids.
+- **The published two-decode baseline is slow on long towers**: 0.76 s per shot at d = 7 and 6392 rounds
+  on a busy machine, against about 0.015 s for decode, windows and certified gap together. One cause is
+  the observable detector, which has O(rounds) neighbours that sparse blossom rescans at every event.
+  `exact_gap_batch(fan_out=16)` attaches it through a tree of zero-weight edges. All weights are
+  identical. The default is still the published graph; use that one for timing comparisons.
+
 ## Known issues
 
 Found in experiment E1 (2026-12-24) and not fixed. All of them only make `gap_lb` looser or a report
@@ -484,7 +510,7 @@ less representative. None affects soundness, and the E1 headline results avoid t
 ## Known gaps / not done
 
 - **Streaming with noise that varies in time** is not supported: every bulk round must be the same,
-  and other towers are refused. The experiment plan's towers of mixed strength need more templates.
+  and other towers are refused. `TowerDecoder` handles them offline.
 - **Streaming in real time** works up to d = 13 at p = 1e-3 (1 µs rounds); see "Real-time runs".
 - **The inequality of §10.4** is tested, but its proof has not been reviewed.
 
