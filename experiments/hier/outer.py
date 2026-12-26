@@ -3,6 +3,8 @@
     python -m experiments.hier.outer [--kind ...] [--d ...] [--threads N]
     python -m experiments.hier.outer --ablation      # iteration limit
     python -m experiments.hier.outer --convergence   # number of stage-1 records
+    python -m experiments.hier.outer --replicates    # scatter from the inner records
+    python -m experiments.hier.outer --extrapolation # rare successes of `hard`, counted directly
 
 One JSON file per point in raw/hier/outer/, reused when nothing about the point changed. All estimators
 see the same outer errors in every trial, so their differences are paired.
@@ -41,6 +43,10 @@ def priors(cfg, shots=None):
         chunks, stats, info = load(cfg, max_chunks=n)
         rec = {k: np.concatenate([c[k] for c in chunks]) for k in chunks[0]}
         half = cfg.chunk_shots * (len(chunks) // 2)
+    return split(rec, half, stats, info)
+
+
+def split(rec, half, stats, info):
     db = DB / info["index"]["normalising_constant"]
     fail, pi = rec["fail"], 1 / (1 + np.exp(np.minimum(rec["gap_exact_int"] * (db / DB), 700)))
     a, b = slice(None, half), slice(half, None)
@@ -105,12 +111,18 @@ def main():
     ap.add_argument("--threads", type=int, default=10)
     ap.add_argument("--ablation", action="store_true")
     ap.add_argument("--convergence", action="store_true")
+    ap.add_argument("--extrapolation", action="store_true")
+    ap.add_argument("--replicates", action="store_true")
     a = ap.parse_args()
     with ThreadPoolExecutor(a.threads) as pool:
         if a.ablation:
             return ablation(pool)
         if a.convergence:
             return convergence(pool)
+        if a.replicates:
+            return replicates(pool)
+        if a.extrapolation:
+            return extrapolation(pool)
         for key in SHOTS:
             if key[0] in a.kind and (a.d is None or key[1] in a.d):
                 for i, cfg in enumerate(configs(*key)):
@@ -145,6 +157,51 @@ def convergence(pool, trials=200_000):
         rows.append({"id": cfg.id, **{k: meta[k] for k in ("records", "p_in", "bits")}, **out})
         print(rows[-1], flush=True)
     write_json(RAW / "hier" / "outer-convergence.json", rows)
+
+
+#: (key, index, records per subset); all with p_in about 0.085
+REPLICATES = ((CONVERGENCE[0], CONVERGENCE[1], (50_000, 100_000, 1_000_000)), (("d", 9), 5, (50_000, 100_000)),
+              (("10d", 9), 5, (50_000,)))
+
+
+def replicates(pool, count=10, trials=100_000):
+    """Scatter from the inner records: some points again, on disjoint subsets of their records. `exact`
+    and `fastgap` only. The bootstrap of analyze.py does not contain this scatter."""
+    path = RAW / "hier" / "outer-replicates.json"
+    rows = json.loads(path.read_text()) if path.exists() else []
+    done = {(r["id"], r["records"], r["subset"]) for r in rows}
+    for key, i, sizes in REPLICATES:
+        cfg = configs(*key)[i]
+        chunks, stats, info = load(cfg, max_chunks=max(1, count * max(sizes) // cfg.chunk_shots))
+        rec = {k: np.concatenate([c[k] for c in chunks]) for k in chunks[0]}
+        for size in sizes:
+            for j in range(count):
+                if (cfg.id, size, j) in done:
+                    continue
+                part = {k: v[j * size:(j + 1) * size] for k, v in rec.items()}
+                fail, prior, meta = split(part, size // 2, stats, info)
+                assert meta["records"] == size
+                out = summarise(simulate(fail, prior[1:], pool, 17 + j, ITERATIONS, trials, trials))
+                rows.append({"id": cfg.id, "subset": j, "records": size, "trials": trials, "p_in": meta["p_in"],
+                             "outer_p_in": out["outer_p_in"], "p_L_exact": out["failures"][0] / trials,
+                             "p_L_fastgap": out["failures"][1] / trials, "bits_exact": meta["bits"][1],
+                             "bits_fastgap": meta["bits"][2]})
+                print(rows[-1], flush=True)
+        write_json(path, rows)
+
+
+def extrapolation(pool):
+    """Tests the extrapolated pseudothreshold of `hard`. With a uniform prior BP depends on p_in only, so
+    no inner records are needed, and rare successes can be counted directly. The other two columns repeat
+    `hard`."""
+    rows = []
+    for p, trials in ((0.095, 1_000_000), (0.1, 2_000_000), (0.105, 4_000_000)):
+        fail = np.zeros(1_000_000, dtype=np.uint8)
+        fail[:round(p * len(fail))] = 1
+        out = summarise(simulate(fail, np.full((1, len(fail)), p), pool, 13, ITERATIONS, trials, trials))
+        rows.append({"p_in": p, "trials": trials, "successes": trials - out["failures"][0], "failures": out["failures"] * 3})
+        print(rows[-1], flush=True)
+    write_json(RAW / "hier" / "outer-extrapolation.json", rows)
 
 
 if __name__ == "__main__":

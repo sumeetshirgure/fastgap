@@ -43,11 +43,13 @@ Same environment. All steps are resumable, and latency is not measured, so any c
 .venv/bin/python -m experiments.yoke.landmark_report 5 7 9 11 13
 .venv/bin/python -m experiments.yoke.analyze                  # writes results/yoke/
 
-.venv/bin/python -m experiments.hier.collect                  # inner records; T_derived needs 4 GB at d = 7
+.venv/bin/python -m experiments.hier.collect                  # inner records; T_derived needs 4 GB at d = 7, 10 GB at d = 9
 .venv/bin/python -m experiments.hier.collect --convergence
 .venv/bin/python -m experiments.hier.outer                    # calibration and BP trials
 .venv/bin/python -m experiments.hier.outer --convergence
 .venv/bin/python -m experiments.hier.outer --ablation
+.venv/bin/python -m experiments.hier.outer --replicates       # scatter from the inner records
+.venv/bin/python -m experiments.hier.outer --extrapolation    # rare successes, about 30 min
 .venv/bin/python -m experiments.hier.landmark_report d 5 7 9 11 13    # also 10d and derived
 .venv/bin/python -m experiments.hier.analyze                  # writes results/hier/
 ```

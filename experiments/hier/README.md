@@ -30,7 +30,7 @@ This is an upper bound. It agrees with the "about 20" of the plan.
 | SWAP phase | 8 · 3(L − 1) · d = 912d rounds at p/r | plan §3.3; permutation depth from arXiv:2303.04798, Cor. 3.2 |
 | r | 10 | plan §3.3 |
 | Interaction | one round at full p per CNOT layer, 8 in all | plan §3.3, an assumption |
-| `T_derived` | 912d + 8: 4568 rounds at d = 5, 6392 at d = 7 | |
+| `T_derived` | 912d + 8: 4568 rounds at d = 5, 6392 at d = 7, 8216 at d = 9 | |
 | Position of the interaction round | in the middle of its layer's 114d SWAP rounds | **ours**. The outer cycle is periodic, so where the window is cut is a convention |
 | Time boundaries | initial reset, first round and final readout at p/r | **ours** |
 | Reference for `B_min` | d SWAP rounds, one interaction round, d SWAP rounds | plan §3.3 |
@@ -59,3 +59,11 @@ This is an upper bound. It agrees with the "about 20" of the plan.
 
 100 000 trials per point. If an estimator has fewer than 400 failures, or between 1 and 399 successes,
 the point continues to at most 500 000. All estimators decode the same outer errors.
+
+## Checks beyond the main runs (`outer.py`)
+
+- `--convergence`: one point with 1e5, 1e6 and 1e7 inner records.
+- `--replicates`: some points on disjoint subsets of their records. This measures the scatter that the
+  finite set of inner records causes, which the bootstrap of `analyze.py` leaves out.
+- `--ablation`: BP iteration limits from 5 to 400.
+- `--extrapolation`: direct counts of rare `hard` successes, to test the extrapolated pseudothreshold.

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import json
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from scipy.optimize import brentq
@@ -29,7 +30,11 @@ OUT = RESULTS / "hier"
 LEVELS = (0.5, 0.1, 0.01)
 K = 140
 FIT_WINDOW = (0.05, 2e-4)
-ALPHA_WINDOW = (3e-5, 3e-2)
+#: p_in windows for the exponent. Each curve has two regimes: a shallow one that BP trapping sets cause
+#: ("low") and the waterfall above it. The windows are the same for `exact` and `fastgap`.
+ALPHA_WINDOWS = {"hard": {"low": (0.005, 0.045), "waterfall": (0.035, 0.06)},
+                 "exact": {"low": (0.035, 0.07), "waterfall": (0.07, 0.1)},
+                 "fastgap": {"low": (0.035, 0.07), "waterfall": (0.07, 0.1)}}
 BOOTS = 1000
 
 
@@ -78,16 +83,16 @@ def pseudothreshold(p_in, p_l, trials):
     def f(p):  # log success of the code minus log success of 140 bare blocks
         return norm.logsf(np.polyval(fit, p)) - K * np.log1p(-p)
     grid = np.linspace(0.03, 0.4, 200)
-    v = np.array([f(p) for p in grid])
+    v = f(grid)
     i = np.flatnonzero((v[:-1] > 0) & (v[1:] <= 0))
     return brentq(f, grid[i[0]], grid[i[0] + 1]) if len(i) else np.nan
 
 
-def exponent(p_in, p_l, trials):
-    ok = (p_l > ALPHA_WINDOW[0]) & (p_l < ALPHA_WINDOW[1])
+def exponent(p_in, p_l, trials, window):
+    ok = (p_in > window[0]) & (p_in < window[1]) & (p_l > 0)
     if ok.sum() < 2:
         return np.nan, 0
-    w = np.sqrt(p_l[ok] * trials[ok] / (1 - p_l[ok]))
+    w = np.sqrt(p_l[ok] * trials[ok] / np.maximum(1 - p_l[ok], 1e-9))
     return np.polyfit(np.log(p_in[ok]), np.log(p_l[ok]), 1, w=w)[0], int(ok.sum())
 
 
@@ -141,11 +146,11 @@ def analyse(key):
 
     alphas = []
     for k, e in enumerate(ESTIMATORS):
-        a, n = exponent(p_in, p_l[:, k], trials)
-        with np.errstate(all="ignore"):
-            lo, hi = interval(np.array([exponent(p_in, x[:, k], trials)[0] for x in reps]))
-        alphas.append({"kind": key[0], "d": key[1], "T": pts[0]["T"], "estimator": e, "alpha": float(a), "alpha_lo": lo,
-                       "alpha_hi": hi, "points": n, "window_p_L": f"{ALPHA_WINDOW[0]:g}..{ALPHA_WINDOW[1]:g}"})
+        for regime, window in ALPHA_WINDOWS[e].items():
+            a, n = exponent(p_in, p_l[:, k], trials, window)
+            lo, hi = interval(np.array([exponent(p_in, x[:, k], trials, window)[0] for x in reps]))
+            alphas.append({"kind": key[0], "d": key[1], "T": pts[0]["T"], "estimator": e, "regime": regime, "alpha": float(a),
+                           "alpha_lo": lo, "alpha_hi": hi, "points": n, "p_in_window": f"{window[0]}..{window[1]}"})
     write_json(OUT / "configs" / f"{key[0]}-d{key[1]}.json",
                [{k: r[k] for k in ("p", "p_in", "config", "fastgap", "index", "calibration")} for r in pts])
     return points, rows, alphas
@@ -193,16 +198,32 @@ def plot(points):
         plt.close(fig)
 
 
+def record_scatter():
+    """Effect of the number of inner records, from outer.py --replicates. p_L is moved to p_in = 0.0857 with
+    the local slope; a shift of ln p_L divided by the slope is a relative shift of the threshold."""
+    rows = json.loads((RAW / "hier" / "outer-replicates.json").read_text())
+    slope, ref, hard = 14.0, 0.0857, 0.0455  # hard: threshold between p_L = 0.1 and 0.01
+    out = []
+    for key in dict.fromkeys((r["id"], r["records"]) for r in rows):
+        sel = [r for r in rows if (r["id"], r["records"]) == key]
+        e, f = (np.array([np.log(r[f"p_L_{n}"]) - slope * np.log(r["outer_p_in"] / ref) for r in sel]) for n in ("exact", "fastgap"))
+        out.append({"id": key[0], "records": key[1], "subsets": len(sel), "p_L_exact": float(np.exp(e.mean())),
+                    "p_L_fastgap": float(np.exp(f.mean())), "sd_ln_p_L_exact": float(e.std(ddof=1)),
+                    "sd_ln_ratio": float((f - e).std(ddof=1)), "sd_threshold_relative": float(e.std(ddof=1) / slope),
+                    "sd_gain_kept": float((f - e).std(ddof=1) / slope * ref / (ref - hard))})
+    write_csv("record_scatter.csv", out)
+
+
 def main():
     points, thresholds, alphas = [], [], []
-    for key in SHOTS:
-        if len(read_points(key)) >= 4:
-            a, b, c = analyse(key)
+    keys = [key for key in SHOTS if len(read_points(key)) >= 4]
+    with ProcessPoolExecutor(4) as pool:
+        for a, b, c in pool.map(analyse, keys):
             points, thresholds, alphas = points + a, thresholds + b, alphas + c
     write_csv("points.csv", points)
     write_csv("thresholds.csv", thresholds)
     write_csv("exponents.csv", alphas)
-    for name in ("convergence", "ablation"):
+    for name in ("convergence", "ablation", "extrapolation"):
         path = RAW / "hier" / f"outer-{name}.json"
         if path.exists():
             rows = json.loads(path.read_text())
@@ -210,6 +231,8 @@ def main():
                                        **{f"p_L_{e}": r["failures"][k] / r["trials"] for k, e in enumerate(ESTIMATORS)},
                                        **({f"bits_{e}": r["bits"][k] for k, e in enumerate(ESTIMATORS)} if "bits" in r else {})}
                                       for r in rows])
+    if (RAW / "hier" / "outer-replicates.json").exists():
+        record_scatter()
     plot(points)
 
 
