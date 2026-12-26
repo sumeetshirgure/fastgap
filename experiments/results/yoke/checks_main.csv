@@ -1,0 +1,6 @@
+set,d,T,shots,fails,sum_pi,windowed,B,eta,d_lr_db,w_perp_db,fraction_equal,above_exact,max_excess_db,inequality_violations,method,two_decode_fallback,cross_checked
+main,5,50,100000000,140962,124728,True,5,1,123.228,23.5621,0.861743,369,39.4212,0,stream,0,0
+main,7,70,100000000,19850,17357.4,True,7,1,174.488,23.5621,0.492142,128,40.2321,0,tower,0,4000
+main,9,90,50000000,1223,1058.19,True,10,1,225.748,23.5621,0.314443,3,24.767,0,tower,0,10000
+main,11,110,15000000,37,39.9964,True,12,1,277.007,23.5621,0.203066,2,8.38651,0,tower,0,6000
+main,13,130,3000000,0,0.0880302,True,14,1,328.267,23.5621,0.139369,0,0,0,tower,0,3000
