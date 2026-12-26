@@ -135,7 +135,7 @@ def analyse(setname, configs, pool):
         shots = sum(s["shots"] for s in stats)
         excess = [x / idx["normalising_constant"] * DB for s in stats for x in s["excess_ints"]]
         checks.append({"set": setname, "d": d, "T": cfg.rounds, "shots": shots, "fails": sum(s["fails"] for s in stats),
-                       "windowed": idx["windowed"], "B": idx["block_rounds"], "eta": idx["eta"],
+                       "sum_pi": float(full["exact"][3].sum()), "windowed": idx["windowed"], "B": idx["block_rounds"], "eta": idx["eta"],
                        "d_lr_db": idx["d_lr"] * DB, "w_perp_db": idx["w_perp"] * DB,
                        "fraction_equal": sum(s["equal"] for s in stats) / shots,
                        "above_exact": sum(s["excess_count"] for s in stats), "max_excess_db": max(excess, default=0.0),
@@ -163,7 +163,7 @@ def analyse(setname, configs, pool):
                 for i, n in enumerate(NS):
                     (m_lo, m_hi), (l_lo, l_hi) = quantiles(b_mis[:, i]), quantiles(b_l[:, i])
                     rows.append({"d": d, "T": c["T"], "n": n, "estimator": e, "tail": tail, "p_f": float(p_f),
-                                 "p_f_lo": float(f_lo), "p_f_hi": float(f_hi), "misblame": float(mis[i]),
+                                 "resolved": resolved(c, tail), "p_f_lo": float(f_lo), "p_f_hi": float(f_hi), "misblame": float(mis[i]),
                                  "misblame_lo": float(m_lo), "misblame_hi": float(m_hi), "p_L": float(p_l[i]),
                                  "p_L_lo": float(l_lo), "p_L_hi": float(l_hi)})
     write_csv(f"rates_{setname}.csv", rows)
@@ -198,11 +198,18 @@ def joint_histogram(cfg, full, nc, width=1.0):
     write_csv(f"{cfg.id}/gap_histograms.csv", rows)
 
 
+def resolved(check, tail):
+    """Enough data for fits and plots. The Rao-Blackwell weights are dominated by shots with a gap near
+    0, which are as rare as failures. If sum(pi) is small, such shots are probably missing: the estimate
+    is then usually far too low, and the bootstrap cannot see it."""
+    return check["fails"] >= 30 if tail == "direct" else check["sum_pi"] >= 30
+
+
 def fits(setname, ds, point, boot, checks):
-    """Fits over the distances with enough failures: >= 100 for `direct`, all of them for `rb`."""
+    """Fits over the distances that are `resolved`."""
     out = []
     for tail in TAILS:
-        use = [d for d, c in zip(ds, checks) if tail == "rb" or c["fails"] >= 100]
+        use = [d for d, c in zip(ds, checks) if resolved(c, tail)]
         if len(use) < 2:
             continue
         ests = (*COLUMNS, "hard")
@@ -271,7 +278,7 @@ INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 STYLE = {"exact": ("#2a78d6", "o", "exact gap"), "fastgap": ("#eb6834", "s", "fastgap"), "hard": ("#898781", "^", "hard (random blame)")}
 
 
-def plots(setname, ds, point, boot):
+def plots(setname, ds, point, boot, checks):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -285,9 +292,7 @@ def plots(setname, ds, point, boot):
         for tail, face in (("rb", color), ("direct", "white")):
             y = np.array([point[e, tail, d][what][i] for d in ds])
             q = np.array([quantiles(boot[e, tail, d][what][:, i]) for d in ds])
-            ok = np.isfinite(y) & (y > 0)
-            if tail == "direct":
-                ok &= np.array([np.isfinite(b).all() and b[0] > 0 for b in q])
+            ok = np.isfinite(y) & (y > 0) & np.array([resolved(c, tail) for c in checks])
             if not ok.any():
                 continue
             err = np.maximum([y[ok] - q[ok, 0], q[ok, 1] - y[ok]], 0) if e != "hard" or what == 2 else None
@@ -298,6 +303,8 @@ def plots(setname, ds, point, boot):
         ax.set_xlabel("inner distance d")
 
     ns = (2, 8, 64)
+    ds = [d for d, c in zip(ds, checks) if resolved(c, "rb") or resolved(c, "direct")]
+    checks = [c for c in checks if c["d"] in ds]
     for what, name, ylabel in ((2, "p_L", "outer logical error rate p_L"), (1, "misblame", "P(wrong patch blamed | one failure)")):
         fig, axes = plt.subplots(1, 3, figsize=(11, 4), sharey=True, constrained_layout=True)
         for ax, n in zip(axes, ns):
@@ -322,7 +329,7 @@ def main():
         for name, configs in (("main", MAIN), ("short", SHORT)):
             if name in todo:
                 r = analyse(name, configs, pool)
-                plots(name, *r[:3])
+                plots(name, *r)
 
 
 if __name__ == "__main__":

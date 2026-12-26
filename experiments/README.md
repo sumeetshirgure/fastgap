@@ -4,6 +4,8 @@
 |---|---|---|
 | `common/` | yes | provenance, per-shot records, statistics |
 | `msc/` | yes | E1, magic state cultivation |
+| `yoke/` | yes | E2, iceberg (1D yoke) outer code |
+| `hier/` | yes | E3, hierarchical code: surface code inside a lifted-product code (`hier/README.md` lists the construction choices) |
 | `results/<exp>/` | yes | `summary.md`, small CSV tables, joint gap histograms, index configs, plots |
 | `raw/<exp>/<config-hash>/` | **no** | per-shot records (Parquet) and per-chunk counts |
 
@@ -29,3 +31,25 @@ python -m venv .venv && .venv/bin/pip install -e . stim sinter pyarrow scipy net
 Circuits are generated on first use. Chunk `c` of a configuration always uses the same Stim seed
 (`msc/configs.py`). Stim only promises identical samples for the same Stim version and CPU
 architecture.
+
+## Reproducing E2 and E3
+
+Same environment. All steps are resumable, and latency is not measured, so any cores will do.
+
+```bash
+.venv/bin/python -m pytest experiments/yoke experiments/hier
+.venv/bin/python -m experiments.yoke.collect --set short --shots 5=1e8 7=1e8 9=5e7
+.venv/bin/python -m experiments.yoke.collect --set main --shots 5=1e8 7=1e8 9=5e7 11=1.5e7 13=3e6
+.venv/bin/python -m experiments.yoke.landmark_report 5 7 9 11 13
+.venv/bin/python -m experiments.yoke.analyze                  # writes results/yoke/
+
+.venv/bin/python -m experiments.hier.collect                  # inner records; T_derived needs 4 GB at d = 7
+.venv/bin/python -m experiments.hier.collect --convergence
+.venv/bin/python -m experiments.hier.outer                    # calibration and BP trials
+.venv/bin/python -m experiments.hier.outer --convergence
+.venv/bin/python -m experiments.hier.outer --ablation
+.venv/bin/python -m experiments.hier.landmark_report d 5 7 9 11 13    # also 10d and derived
+.venv/bin/python -m experiments.hier.analyze                  # writes results/hier/
+```
+
+`common/cuboid.py` samples the inner level of both experiments.

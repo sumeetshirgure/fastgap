@@ -1,4 +1,4 @@
-set,d,T,shots,fails,windowed,B,eta,d_lr_db,w_perp_db,fraction_equal,above_exact,max_excess_db,inequality_violations,method,two_decode_fallback,cross_checked
-short,5,5,100000000,13140,False,5,1,123.228,23.5621,0.984673,0,0,0,stream,0,0
-short,7,7,100000000,1739,False,7,1,174.488,23.5621,0.880545,0,0,0,stream,0,0
-short,9,9,50000000,108,False,10,1,225.748,23.5621,0.642858,0,0,0,stream,0,0
+set,d,T,shots,fails,sum_pi,windowed,B,eta,d_lr_db,w_perp_db,fraction_equal,above_exact,max_excess_db,inequality_violations,method,two_decode_fallback,cross_checked
+short,5,5,100000000,13140,11711,False,5,1,123.228,23.5621,0.984673,0,0,0,stream,0,0
+short,7,7,100000000,1739,1558.52,False,7,1,174.488,23.5621,0.880545,0,0,0,stream,0,0
+short,9,9,50000000,108,90.5772,False,10,1,225.748,23.5621,0.642858,0,0,0,stream,0,0
