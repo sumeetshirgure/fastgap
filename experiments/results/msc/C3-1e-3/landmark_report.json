@@ -1,0 +1,188 @@
+[
+  {
+    "strategy": "grafted_corners",
+    "K": 32,
+    "strategy_hash": "242ac36e0ffba2ac",
+    "landmarks": [
+      "face:t=min",
+      "face:t=max",
+      "face:x0=min",
+      "face:x0=max",
+      "corner:---",
+      "corner:--+",
+      "corner:-+-",
+      "corner:-++",
+      "corner:+--",
+      "corner:+-+",
+      "corner:++-",
+      "corner:+++",
+      "virtual:all",
+      "fps:0",
+      "fps:1",
+      "fps:2",
+      "fps:3",
+      "fps:4",
+      "fps:5",
+      "fps:6",
+      "fps:7",
+      "fps:8",
+      "fps:9",
+      "fps:10",
+      "fps:11",
+      "fps:12",
+      "fps:13",
+      "fps:14",
+      "fps:15",
+      "fps:16",
+      "fps:17",
+      "fps:18"
+    ],
+    "memory": {
+      "num_detectors": 2219,
+      "num_landmarks": 32,
+      "potential_bytes": 905352,
+      "potential_bytes_per_detector": 408.0
+    },
+    "num_shots": 10000,
+    "lb_over_dist_on_hops": {
+      "count": 723,
+      "mean": 0.9355279000064958,
+      "fraction_exact": 0.6473029045643154,
+      "quantiles": {
+        "0.01": 0.5170293377381157,
+        "0.1": 0.7613678840238901,
+        "0.5": 1.0,
+        "0.9": 1.0
+      }
+    },
+    "fraction_gap_lb_equals_delta_sigma": 0.8834,
+    "fraction_gap_lb_equals_gap_exact": 0.8807,
+    "fraction_delta_sigma_equals_gap_exact": 0.9959,
+    "mean_shortfall_db": {
+      "total": 0.8375321951941102,
+      "lb_part": 0.8183836390946763,
+      "alternation_blossom_part": 0.019148556099433858
+    },
+    "shortfall_db_histogram": {
+      "total": {
+        "[0,1e-09)": 8807,
+        "[1e-09,0.5)": 66,
+        "[0.5,1)": 72,
+        "[1,2)": 125,
+        "[2,3)": 113,
+        "[3,5)": 202,
+        "[5,10)": 305,
+        "[10,20)": 248,
+        "[20,inf)": 62
+      },
+      "lb_part": {
+        "[0,1e-09)": 8834,
+        "[1e-09,0.5)": 64,
+        "[0.5,1)": 68,
+        "[1,2)": 122,
+        "[2,3)": 114,
+        "[3,5)": 198,
+        "[5,10)": 297,
+        "[10,20)": 243,
+        "[20,inf)": 60
+      },
+      "alternation_blossom_part": {
+        "[0,1e-09)": 9959,
+        "[1e-09,0.5)": 3,
+        "[0.5,1)": 4,
+        "[1,2)": 8,
+        "[2,3)": 3,
+        "[3,5)": 6,
+        "[5,10)": 12,
+        "[10,20)": 5,
+        "[20,inf)": 0
+      }
+    },
+    "soundness_violations": 0
+  },
+  {
+    "strategy": "grafted",
+    "K": 16,
+    "strategy_hash": "28a20659e6b5cfb6",
+    "landmarks": [
+      "virtual:all",
+      "slice:switch",
+      "face:t=min",
+      "face:t=max",
+      "face:x0=min",
+      "face:x0=max",
+      "fps:0",
+      "fps:1",
+      "fps:2",
+      "fps:3",
+      "fps:4",
+      "fps:5",
+      "fps:6",
+      "fps:7",
+      "fps:8",
+      "fps:9"
+    ],
+    "memory": {
+      "num_detectors": 2219,
+      "num_landmarks": 16,
+      "potential_bytes": 479304,
+      "potential_bytes_per_detector": 216.0
+    },
+    "num_shots": 10000,
+    "lb_over_dist_on_hops": {
+      "count": 1318,
+      "mean": 0.8096520101979862,
+      "fraction_exact": 0.3626707132018209,
+      "quantiles": {
+        "0.01": 0.21380090040248403,
+        "0.1": 0.5083976224790648,
+        "0.5": 0.8799691236940318,
+        "0.9": 1.0
+      }
+    },
+    "fraction_gap_lb_equals_delta_sigma": 0.75,
+    "fraction_gap_lb_equals_gap_exact": 0.7489,
+    "fraction_delta_sigma_equals_gap_exact": 0.9959,
+    "mean_shortfall_db": {
+      "total": 2.3036857103434567,
+      "lb_part": 2.2845371542440227,
+      "alternation_blossom_part": 0.019148556099433858
+    },
+    "shortfall_db_histogram": {
+      "total": {
+        "[0,1e-09)": 7489,
+        "[1e-09,0.5)": 74,
+        "[0.5,1)": 90,
+        "[1,2)": 237,
+        "[2,3)": 183,
+        "[3,5)": 345,
+        "[5,10)": 666,
+        "[10,20)": 652,
+        "[20,inf)": 264
+      },
+      "lb_part": {
+        "[0,1e-09)": 7500,
+        "[1e-09,0.5)": 75,
+        "[0.5,1)": 89,
+        "[1,2)": 236,
+        "[2,3)": 184,
+        "[3,5)": 346,
+        "[5,10)": 663,
+        "[10,20)": 648,
+        "[20,inf)": 259
+      },
+      "alternation_blossom_part": {
+        "[0,1e-09)": 9959,
+        "[1e-09,0.5)": 3,
+        "[0.5,1)": 4,
+        "[1,2)": 8,
+        "[2,3)": 3,
+        "[3,5)": 6,
+        "[5,10)": 12,
+        "[10,20)": 5,
+        "[20,inf)": 0
+      }
+    },
+    "soundness_violations": 0
+  }
+]

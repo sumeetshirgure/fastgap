@@ -1,0 +1,3 @@
+config,failing,shots,graft_defects,graft_defects_se,all_defects,shortfall_landmarks_db,shortfall_landmarks_se,shortfall_exact_distances_db
+C5-5e-4,0,8656,2.076,0.02239,49.15,1.644,0.0451,0.01258
+C5-5e-4,1,72,3.889,0.3266,51.81,13.92,1.9,-4.084e-08

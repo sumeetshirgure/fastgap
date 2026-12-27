@@ -1,0 +1,7 @@
+config,method,mean_latency_us,attempts,waiting_qubit_rounds_per_kept_state
+C3-1e-3,"two decodes, exact gap",231.8,4,2.268e+05
+C3-1e-3,fastgap,18.27,4.191,1.873e+04
+C5-1e-3,"two decodes, exact gap",475.9,82.05,9.377e+05
+C5-1e-3,fastgap,28.6,94.16,6.467e+04
+C5-5e-4,"two decodes, exact gap",331,9.48,3.301e+05
+C5-5e-4,fastgap,11.11,9.931,1.161e+04

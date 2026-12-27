@@ -1,0 +1,169 @@
+{
+  "config": "aff4146ec72bf255",
+  "id": "C5-5e-4",
+  "circuit_type": "end2end-inplace-distillation",
+  "d1": 5,
+  "d2": 15,
+  "r1": 5,
+  "r2": 5,
+  "p": 0.0005,
+  "noise": "uniform",
+  "basis": "Y",
+  "circuit_sha256": "750db03686c742ade11fcacbbc1634f7a7d3176d834e5d1e9cc86483c768545d",
+  "dem_sha256": "9f31339e08cf139eb0556e8eba4eaf3efd66d49bd3ebb854041ee3d223ed126c",
+  "fastgap_commit": "3bddd362f807fb46abb7d675b3bef7701371b545",
+  "cultivation_commit": "871e68ff6df2f75190b1bfd6351459d1b5a037e3",
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "os": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+    "compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+    "build_type": "Release (CMake: -O3 -DNDEBUG)",
+    "python": "3.14.7",
+    "numpy": "2.5.5",
+    "stim": "1.16.0",
+    "sinter": "1.16.0"
+  },
+  "num_detectors": 3217,
+  "postselected_detectors": 135,
+  "normalising_constant": 2187500.845841964,
+  "d_lr_db": 131.23102356020618,
+  "index_hash": "3ce798938323eb19",
+  "index_memory": {
+    "num_detectors": 3217,
+    "num_landmarks": 32,
+    "potential_bytes": 1312536,
+    "potential_bytes_per_detector": 408.0
+  },
+  "landmarks": [
+    {
+      "label": "face:t=min",
+      "size": 7
+    },
+    {
+      "label": "face:t=max",
+      "size": 227
+    },
+    {
+      "label": "face:x0=min",
+      "size": 13
+    },
+    {
+      "label": "face:x0=max",
+      "size": 11
+    },
+    {
+      "label": "corner:---",
+      "size": 1
+    },
+    {
+      "label": "corner:--+",
+      "size": 1
+    },
+    {
+      "label": "corner:-+-",
+      "size": 1
+    },
+    {
+      "label": "corner:-++",
+      "size": 1
+    },
+    {
+      "label": "corner:+--",
+      "size": 1
+    },
+    {
+      "label": "corner:+-+",
+      "size": 1
+    },
+    {
+      "label": "corner:++-",
+      "size": 1
+    },
+    {
+      "label": "corner:+++",
+      "size": 1
+    },
+    {
+      "label": "virtual:all",
+      "size": 472
+    },
+    {
+      "label": "fps:0",
+      "size": 1
+    },
+    {
+      "label": "fps:1",
+      "size": 1
+    },
+    {
+      "label": "fps:2",
+      "size": 1
+    },
+    {
+      "label": "fps:3",
+      "size": 1
+    },
+    {
+      "label": "fps:4",
+      "size": 1
+    },
+    {
+      "label": "fps:5",
+      "size": 1
+    },
+    {
+      "label": "fps:6",
+      "size": 1
+    },
+    {
+      "label": "fps:7",
+      "size": 1
+    },
+    {
+      "label": "fps:8",
+      "size": 1
+    },
+    {
+      "label": "fps:9",
+      "size": 1
+    },
+    {
+      "label": "fps:10",
+      "size": 1
+    },
+    {
+      "label": "fps:11",
+      "size": 1
+    },
+    {
+      "label": "fps:12",
+      "size": 1
+    },
+    {
+      "label": "fps:13",
+      "size": 1
+    },
+    {
+      "label": "fps:14",
+      "size": 1
+    },
+    {
+      "label": "fps:15",
+      "size": 1
+    },
+    {
+      "label": "fps:16",
+      "size": 1
+    },
+    {
+      "label": "fps:17",
+      "size": 1
+    },
+    {
+      "label": "fps:18",
+      "size": 1
+    }
+  ],
+  "sample_batch": 65536
+}

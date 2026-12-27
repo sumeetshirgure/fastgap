@@ -454,6 +454,33 @@ Longer runs at d = 9, 11, 13 and p = 5e-4, 1e-3 are in `benchmarks/streaming/`. 
 are late (ten block periods or more), but none is late in all of three replays. In a separate comparison,
 raising the priority of the decode thread made no measurable difference to them.
 
+## Known issues
+
+Found in experiment E1 (2026-12-24) and not fixed. All of them only make `gap_lb` looser or a report
+less representative. None affects soundness, and the E1 headline results avoid them by using
+`grafted_corners` (`experiments/msc/landmarks.py`).
+
+- **`fps` wastes landmarks on unreachable detectors.** Detectors that cannot be reached from `L` or `R`
+  have infinite distance, so farthest-point sampling picks them first. Cultivation gap DEMs contain
+  such detectors, because clipping cuts off small components: 21 of 2219 at `d1 = 3` and 108 of 3217 at
+  `d1 = 5`. At `d1 = 5` all 32 landmarks of K = 32 land on them, and the bound is as loose as
+  `boundary_only`. Likely fix: only consider detectors with a finite `h_L` or `h_R`, as
+  `grafted_corners` does.
+- **`greedy_cover` inherits this,** because part of its candidate pool comes from `fps`. On the `d1 = 5`
+  circuits it places only 9 landmarks for K = 16.
+- **`grafted` misreads real cultivation DEMs unless it gets `meta`.** It treats every detector with a 5th
+  coordinate as a virtual pair node. In these DEMs the 5th coordinate is a colour/basis label on
+  ordinary detectors, and the real virtual nodes have only 3 coordinates. Pass
+  `cultivation_meta(...)` from `experiments/msc/landmarks.py`.
+- **`grafted` is loose even with the right `meta`,** because it leaves out the spacetime corners. At
+  C5-1e-3 and K = 16 the mean shortfall is 8.8 dB, against 5.0 dB for `faces_corners` (12 landmarks).
+- **`auto` selects `grafted` for cultivation DEMs,** without that `meta`, so the default is a poor choice
+  there. Name a strategy explicitly.
+- **`python -m fastgap landmark-report` samples shots from the DEM,** with no postselection. For
+  cultivation use `python -m experiments.msc.landmark_report`.
+- **`CLAUDE.md` and `AGENTS.md` still describe the local distance tables** (`table_radius`, §3.4, §4, §5.3,
+  §7.3, §7.4), which were removed on 2026-11-01.
+
 ## Known gaps / not done
 
 - **Streaming with noise that varies in time** is not supported: every bulk round must be the same,
@@ -461,16 +488,10 @@ raising the priority of the decode thread made no measurable difference to them.
 - **Streaming in real time** works up to d = 13 at p = 1e-3 (1 µs rounds); see "Real-time runs".
 - **The inequality of §10.4** is tested, but its proof has not been reviewed.
 
-- **The real cultivation escape-stage DEM has not been tested.** The DEM comes from Gidney's
-  `magic-state-cultivation` repository, which is not available in this environment. What is in
-  place:
-  - the `grafted` strategy, tested with virtual-node annotations supplied through `meta`;
-  - `GapIndex.from_gap_dem`, which builds fastgap's graph from exactly the edges PyMatching keeps
-    and asserts that edges, weights and `normalising_constant` match the reference graph;
-  - tests of `from_gap_dem` on synthetic gap DEMs that contain 3-detector errors PyMatching drops.
-
-  Run `from_gap_dem` on the real `gap_dem` before using fastgap for cultivation, and check which
-  coordinate the virtual pair nodes carry. The `grafted` default assumes a 5th coordinate.
+- **The real cultivation escape-stage DEM** is now covered by experiment E1
+  (`experiments/results/msc/summary.md`): `from_gap_dem` reproduces the reference graph, and
+  `gap_lb <= gap_exact` held on 40.6 million kept shots. End-to-end circuits with `d1 = 7` are not
+  covered, because the cultivation repository cannot generate them.
 - **Yoked patches** are approximated by two independent patches whose logicals are XORed into one
   observable. It passes canonicalisation and soundness, but it is not Gidney's actual yoked
   circuit.
