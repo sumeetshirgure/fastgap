@@ -1,0 +1,42 @@
+{
+  "exp": "yoke",
+  "d": 9,
+  "p": 0.001,
+  "rounds": 90,
+  "seed": 209,
+  "chunk_shots": 100000,
+  "index": {
+    "method": "tower",
+    "exact_method": "certified by equal bounds, else two-decode baseline",
+    "circuit": "surface_code:rotated_memory_z, all four noise arguments = p",
+    "rounds": 90,
+    "block_rounds": 10,
+    "eta": 1.0,
+    "eta_times_d_int": 211954684,
+    "d_lr_int": 211954684,
+    "d_lr": 51.98032989839866,
+    "w_perp": 5.425370872974566,
+    "normalising_constant": 4077594.0517170443,
+    "strategy": "faces_corners",
+    "halo_layers": 5,
+    "padding": 10,
+    "num_window_indices": 5,
+    "windowed": true,
+    "dem_sha256": "29d015bd6863c1389adf7d4d91f0175b9497d39644ec86bd39ca9a6127664841",
+    "num_detectors": 7200
+  },
+  "fastgap": "6fd572b0e4c4b21f9ef941f941dd4899706ec068",
+  "stim": "1.16.0",
+  "config": "9339320be042f072",
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "os": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+    "compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+    "build_type": "Release (CMake: -O3 -DNDEBUG)",
+    "python": "3.14.7",
+    "numpy": "2.5.5",
+    "stim": "1.16.0",
+    "sinter": "1.16.0"
+  }
+}

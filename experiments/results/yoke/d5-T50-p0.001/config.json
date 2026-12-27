@@ -1,0 +1,90 @@
+{
+  "exp": "yoke",
+  "d": 5,
+  "p": 0.001,
+  "rounds": 50,
+  "seed": 205,
+  "chunk_shots": 500000,
+  "index": {
+    "distance": 5,
+    "observable": 0,
+    "block_rounds": 5,
+    "halo_layers": 2,
+    "eta": 1.0,
+    "eta_times_d_int": 115699020,
+    "d_lr": 28.374335093823284,
+    "d_lr_int": 115699020,
+    "w_perp": 5.425370872974566,
+    "normalising_constant": 4077594.0517170443,
+    "num_landmarks": 16,
+    "strategy_hashes": {
+      "bottom": "fa210fe70f5868b2",
+      "bulk": "a2c6b89cded031f1",
+      "top": "ad5127d8e2e9ef1e"
+    },
+    "strategy": "faces_corners",
+    "landmarks": {
+      "bottom": [
+        "face:t=min",
+        "face:t=max",
+        "face:x0=min",
+        "face:x0=max",
+        "corner:---",
+        "corner:--+",
+        "corner:-+-",
+        "corner:-++",
+        "corner:+--",
+        "corner:+-+",
+        "corner:++-",
+        "corner:+++"
+      ],
+      "bulk": [
+        "face:t=min",
+        "face:t=max",
+        "face:x0=min",
+        "face:x0=max",
+        "corner:---",
+        "corner:--+",
+        "corner:-+-",
+        "corner:-++",
+        "corner:+--",
+        "corner:+-+",
+        "corner:++-",
+        "corner:+++"
+      ],
+      "top": [
+        "face:t=min",
+        "face:t=max",
+        "face:x0=min",
+        "face:x0=max",
+        "corner:---",
+        "corner:--+",
+        "corner:-+-",
+        "corner:-++",
+        "corner:+--",
+        "corner:+-+",
+        "corner:++-",
+        "corner:+++"
+      ]
+    },
+    "windowed": true,
+    "circuit": "surface_code:rotated_memory_z, all four noise arguments = p",
+    "dem_sha256": "59848654ce8b00be97b58318488ba0b9af45964c8d28f905eb32d4e49d92503a",
+    "num_detectors": 1200
+  },
+  "fastgap": "3bddd362f807fb46abb7d675b3bef7701371b545",
+  "stim": "1.16.0",
+  "config": "1cc6e7570a9b1bad",
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "os": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+    "compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+    "build_type": "Release (CMake: -O3 -DNDEBUG)",
+    "python": "3.14.7",
+    "numpy": "2.5.5",
+    "stim": "1.16.0",
+    "sinter": "1.16.0"
+  },
+  "note": "ran on a copy of the clean build of this commit; 'config' was hashed when the working tree, which the run did not use, had edits"
+}

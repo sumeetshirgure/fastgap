@@ -46,7 +46,11 @@ struct ExactGap {
 /// method of Gidney's cultivation and yoking samplers.
 class ExactBaseline {
    public:
-    explicit ExactBaseline(std::shared_ptr<const GapIndex> index, size_t num_threads = 1);
+    /// `fan_out` >= 2 attaches the observable detector through a tree of zero-weight edges in which
+    /// every node has at most `fan_out` children. Distances, and hence all weights, stay the same.
+    /// It avoids one node with O(rounds) neighbours, which sparse blossom rescans at every event: on
+    /// long towers the published graph costs O(rounds^2). 0 keeps the published graph.
+    explicit ExactBaseline(std::shared_ptr<const GapIndex> index, size_t num_threads = 1, size_t fan_out = 0);
     ExactGap decode(const std::vector<uint64_t>& detection_events);
     void decode_batch(const uint8_t* shots, size_t num_shots, size_t bytes_per_shot, std::vector<ExactGap>& out);
     double normalising_constant() const;

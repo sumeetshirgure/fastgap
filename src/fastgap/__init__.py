@@ -27,6 +27,7 @@ from fastgap.exact import ExactBatch, brute_force_gap, exact_gap_batch
 from fastgap.index import GapIndex
 from fastgap.landmarks import InteriorGraph, LandmarkSource, LandmarkStrategy
 from fastgap.stream import StreamDecoder, StreamIndex, StreamResult
+from fastgap.tower import TowerDecoder, choose_block_rounds
 
 __version__ = "0.1.0"
 
@@ -45,7 +46,9 @@ __all__ = [
     "StreamDecoder",
     "StreamIndex",
     "StreamResult",
+    "TowerDecoder",
     "brute_force_gap",
+    "choose_block_rounds",
     "exact_gap_batch",
     "pack_shots",
 ]
