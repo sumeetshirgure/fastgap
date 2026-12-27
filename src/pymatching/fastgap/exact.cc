@@ -14,6 +14,7 @@
 
 #include "pymatching/fastgap/exact.h"
 
+#include <algorithm>
 #include <chrono>
 
 #include "pymatching/fastgap/gap_decoder.h"
@@ -34,12 +35,64 @@ void finish(ExactGap& g, uint8_t shift) {
     g.prediction = (uint8_t)odd_wins ^ shift;
 }
 
+/// Reroutes the edges of `hub` through a tree of zero-weight edges (see ExactBaseline).
+pm::UserGraph spread_hub(pm::UserGraph& graph, size_t hub, size_t fan_out) {
+    pm::UserGraph out(graph.nodes.size(), graph.get_num_observables());
+    std::vector<const pm::UserEdge*> spokes;
+    for (const auto& e : graph.edges) {
+        if (e.node2 == SIZE_MAX) {
+            out.add_or_merge_boundary_edge(e.node1, e.observable_indices, e.weight, e.error_probability, pm::DISALLOW);
+        } else if (e.node1 == hub || e.node2 == hub) {
+            spokes.push_back(&e);
+        } else {
+            out.add_or_merge_edge(
+                e.node1, e.node2, e.observable_indices, e.weight, e.error_probability, pm::DISALLOW);
+        }
+    }
+    auto leaf = [&](const pm::UserEdge* e) { return e->node1 == hub ? e->node2 : e->node1; };
+    std::sort(spokes.begin(), spokes.end(), [&](auto* a, auto* b) { return leaf(a) < leaf(b); });
+    // Level by level: group the open ends in chunks of `fan_out` until the hub can take the rest.
+    struct End {
+        size_t node;
+        const pm::UserEdge* edge;  // nullptr: a new zero-weight edge
+    };
+    std::vector<End> level;
+    for (const auto* e : spokes)
+        level.push_back({leaf(e), e});
+    auto connect = [&](const End& end, size_t parent) {
+        if (end.edge != nullptr)
+            out.add_or_merge_edge(
+                end.node, parent, end.edge->observable_indices, end.edge->weight, end.edge->error_probability,
+                pm::DISALLOW);
+        else
+            out.add_or_merge_edge(end.node, parent, {}, 0, 0.5, pm::DISALLOW);
+    };
+    size_t next = graph.nodes.size();
+    while (level.size() > fan_out) {
+        std::vector<End> above;
+        for (size_t i = 0; i < level.size(); i++) {
+            if (i % fan_out == 0)
+                above.push_back({next++, nullptr});
+            connect(level[i], above.back().node);
+        }
+        level = std::move(above);
+    }
+    for (const auto& end : level)
+        connect(end, hub);
+    out.loaded_from_dem_without_correlations = graph.loaded_from_dem_without_correlations;
+    return out;
+}
+
 }  // namespace
 
-ExactBaseline::ExactBaseline(std::shared_ptr<const GapIndex> index, size_t num_threads)
+ExactBaseline::ExactBaseline(std::shared_ptr<const GapIndex> index, size_t num_threads, size_t fan_out)
     : index_(std::move(index)), pool_(num_threads) {
+    if (fan_out == 1)
+        throw std::invalid_argument("fan_out must be 0 or at least 2");
     for (size_t t = 0; t < pool_.size(); t++) {
         pm::UserGraph g = make_baseline_user_graph(index_->spec);
+        if (fan_out > 0)
+            g = spread_hub(g, index_->spec.baseline_obs_detector(), fan_out);
         mwpms_.push_back(g.to_mwpm(pm::NUM_DISTINCT_WEIGHTS, false));
         if (mwpms_.back().flooder.graph.normalising_constant != index_->graph.normalising_constant)
             throw std::logic_error("exact baseline graph has different internal units from fastgap's graph");

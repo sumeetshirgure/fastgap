@@ -1,0 +1,71 @@
+{
+  "config": "d9-Tderived-p0.0171",
+  "shots": 300,
+  "windowed": true,
+  "strategy": "faces_corners",
+  "block_rounds": 7,
+  "eta": 1.0,
+  "d_lr_db": 130.9970546882651,
+  "w_perp_db": 12.181692285342583,
+  "mean_defects": 19271.62,
+  "fraction_equal_to_exact_distances": 0.5,
+  "fraction_equal_to_gap_exact": 0.47333333333333333,
+  "fraction_exact_distances_equal_gap_exact": 0.95,
+  "fraction_above_gap_exact": 0.0,
+  "mean_gap_exact_db": 19.1271109184356,
+  "mean_shortfall_db": {
+    "total": 2.2234991075068624,
+    "landmark_part": 2.0621239155603543,
+    "other_part": 0.16137519194650746
+  },
+  "shortfall_db_histogram": {
+    "total": {
+      "<0": 0,
+      "0": 142,
+      "(1e-09,0.5]": 9,
+      "(0.5,1]": 23,
+      "(1,2]": 20,
+      "(2,3]": 30,
+      "(3,5]": 29,
+      "(5,10]": 34,
+      "(10,20]": 11,
+      "(20,inf]": 2
+    },
+    "landmark_part": {
+      "<0": 0,
+      "0": 150,
+      "(1e-09,0.5]": 8,
+      "(0.5,1]": 23,
+      "(1,2]": 23,
+      "(2,3]": 29,
+      "(3,5]": 24,
+      "(5,10]": 30,
+      "(10,20]": 11,
+      "(20,inf]": 2
+    },
+    "other_part": {
+      "<0": 0,
+      "0": 285,
+      "(1e-09,0.5]": 2,
+      "(0.5,1]": 0,
+      "(1,2]": 4,
+      "(2,3]": 2,
+      "(3,5]": 4,
+      "(5,10]": 3,
+      "(10,20]": 0,
+      "(20,inf]": 0
+    }
+  },
+  "lb_over_dist_on_hops": {
+    "rounds": 14,
+    "count": 3385,
+    "mean": 0.9902727197306583,
+    "fraction_exact": 0.9001477104874446,
+    "quantiles": {
+      "0.01": 0.805695423176382,
+      "0.1": 1.0,
+      "0.5": 1.0,
+      "0.9": 1.0
+    }
+  }
+}

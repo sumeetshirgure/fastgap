@@ -25,6 +25,7 @@
 #include "pymatching/fastgap/gap_decoder.h"
 #include "pymatching/fastgap/gap_index.h"
 #include "pymatching/fastgap/stream_decoder.h"
+#include "pymatching/fastgap/tower_windows.h"
 #include "pymatching/sparse_blossom/driver/mwpm_decoding.h"
 
 namespace py = pybind11;
@@ -453,9 +454,12 @@ PYBIND11_MODULE(_cpp_fastgap, m) {
 
     py::class_<ExactBaseline>(m, "ExactBaselineCore")
         .def(
-            py::init([](std::shared_ptr<GapIndex> idx, size_t num_threads) { return new ExactBaseline(idx, num_threads); }),
+            py::init([](std::shared_ptr<GapIndex> idx, size_t num_threads, size_t fan_out) {
+                return new ExactBaseline(idx, num_threads, fan_out);
+            }),
             "index"_a,
-            "num_threads"_a = 1)
+            "num_threads"_a = 1,
+            "fan_out"_a = 0)
         .def_property_readonly("normalising_constant", &ExactBaseline::normalising_constant)
         .def(
             "decode",
@@ -666,6 +670,66 @@ PYBIND11_MODULE(_cpp_fastgap, m) {
                     "fuse_lag_ns"_a = b.fuse_lag_ns));
             return out;
         });
+
+    // Towers whose noise varies in time, offline ---------------------------------------------------
+
+    m.def(
+        "slice_index",
+        [](const GapIndex& s, uint32_t begin, uint32_t end) {
+            return GapIndex::create_from_interior_graph(slice_graph(s.graph, begin, end), s.spec.observable);
+        },
+        "index"_a,
+        "begin"_a,
+        "end"_a);
+
+    py::class_<TowerDecoder>(m, "TowerDecoderCore")
+        .def(
+            py::init([](std::shared_ptr<GapIndex> tower,
+                        const std::vector<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, size_t>>& windows,
+                        const std::vector<std::shared_ptr<GapIndex>>& indices, std::vector<uint32_t> layer_begin,
+                        int64_t w_perp) {
+                std::vector<TowerWindow> ws;
+                for (auto& [begin, end, zone_begin, zone_end, slice_begin, i] : windows)
+                    ws.push_back({begin, end, zone_begin, zone_end, slice_begin, indices.at(i)});
+                return new TowerDecoder(tower, std::move(ws), std::move(layer_begin), w_perp);
+            }),
+            "tower"_a,
+            "windows"_a,
+            "indices"_a,
+            "layer_begin"_a,
+            "w_perp"_a)
+        .def(
+            "decode_batch",
+            [](TowerDecoder& self, const py::array_t<uint8_t, py::array::c_style>& shots, const std::string& pricing,
+               bool check, bool certify_gap) {
+                auto [num_shots, bytes] = check_shots(shots, self.tower().num_detectors());
+                auto o = make_options(-1, false, pricing, check, false);
+                std::vector<TowerResult> rs(num_shots);
+                {
+                    py::gil_scoped_release release;
+                    std::vector<uint64_t> events;
+                    for (size_t i = 0; i < num_shots; i++) {
+                        unpack_shot(shots.data() + i * bytes, bytes, self.tower().num_detectors(), SIZE_MAX, events);
+                        rs[i] = self.decode(events, o, certify_gap);
+                    }
+                }
+                py::array_t<uint64_t> prediction(num_shots);
+                py::array_t<int64_t> w_star(num_shots), gap_win(num_shots), num_defects(num_shots), gap_exact(num_shots);
+                for (size_t i = 0; i < num_shots; i++) {
+                    prediction.mutable_at(i) = rs[i].prediction;
+                    w_star.mutable_at(i) = rs[i].w_star;
+                    gap_win.mutable_at(i) = rs[i].gap_win;
+                    num_defects.mutable_at(i) = rs[i].num_defects;
+                    gap_exact.mutable_at(i) = rs[i].gap_exact;
+                }
+                return py::dict(
+                    "prediction_mask"_a = prediction, "w_star"_a = w_star, "gap_win"_a = gap_win,
+                    "num_defects"_a = num_defects, "gap_exact"_a = gap_exact);
+            },
+            "shots"_a,
+            "pricing"_a = "index",
+            "check"_a = CHECKS_DEFAULT_ON,
+            "certify_gap"_a = false);
 
     m.def(
         "pin_current_thread",

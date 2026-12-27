@@ -32,25 +32,31 @@ class ExactBatch:
         return iter((self.prediction, self.w_star, self.gap))
 
 
-def _baseline(idx: GapIndex, num_threads: int):
-    core = idx._exact_cache.get(num_threads)
+def _baseline(idx: GapIndex, num_threads: int, fan_out: int):
+    key = (num_threads, fan_out)
+    core = idx._exact_cache.get(key)
     if core is None:
-        core = _cpp_fastgap.ExactBaselineCore(idx._core, int(num_threads))
+        core = _cpp_fastgap.ExactBaselineCore(idx._core, int(num_threads), int(fan_out))
         if core.normalising_constant != idx.normalising_constant:
             raise AssertionError("exact baseline graph and fastgap graph have different internal units")
-        idx._exact_cache[num_threads] = core
+        idx._exact_cache[key] = core
     return core
 
 
-def exact_gap_batch(idx: GapIndex, shots, *, bit_packed_shots: bool = True, num_threads: int = 1) -> ExactBatch:
+def exact_gap_batch(idx: GapIndex, shots, *, bit_packed_shots: bool = True, num_threads: int = 1,
+                    fan_out: int = 0) -> ExactBatch:
     """Exact gap by two PyMatching decodes on the gauge-fixed graph, with the observable turned
     into an extra detector that is off / on (the method of Gidney's cultivation and yoking
     samplers). Built from the same canonical graph as fastgap, with the same internal units.
 
+    ``fan_out >= 2`` attaches the observable detector through a tree of zero-weight edges with that
+    many children per node. The gaps are identical, and long towers decode much faster, because the
+    published graph has one node with O(rounds) neighbours. Do not use it to time the published method.
+
     Returns an :class:`ExactBatch`, which unpacks as ``(prediction, w_star, gap)``.
     """
     packed = pack_shots(shots, idx.num_detectors, bit_packed_shots)
-    r = _baseline(idx, num_threads).decode_batch(packed, idx.num_detectors)
+    r = _baseline(idx, num_threads, fan_out).decode_batch(packed, idx.num_detectors)
     return ExactBatch(
         prediction=r["prediction"],
         w_star=r["w_star"] / idx.normalising_constant,
