@@ -1,4 +1,5 @@
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23860610.svg)](https://doi.org/10.5281/zenodo.23860610)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25663204.svg)](https://doi.org/10.5281/zenodo.25663204)
+
 
 # fastgap
 
